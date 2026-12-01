@@ -1,4 +1,5 @@
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { createScope } from '@deepseek-ai/dsh-scope'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { executeOne } from './execute.ts'
 /** Bound-conversation policy, stable model instruction, and lifecycle removal. */
 import { Context } from '@deepseek-ai/cordis'
@@ -17,7 +18,7 @@ import { registerWorkflowTools } from '../src/host/tools.ts'
 it('narrows model tools, denies a hidden body at dispatch, and removes the policy on unload', async () => {
   const ctx = new Context()
   // Only the registry identity is needed for this policy unit; the Loader case uses real Agent sessions.
-  const agent = { id: brandString<SessionId>('bound-session'), ctx } as Agent
+  const agent = { id: brandString<SessionId>('bound-session') } as Agent
   ctx.provide('agents', { list: () => [agent] } as never)
   let calls = 0
   let bound = true
@@ -26,6 +27,9 @@ it('narrows model tools, denies a hidden body at dispatch, and removes the polic
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(Tools)
     await ctx.plugin(NativeExecutor)
+    await ctx.plugin({ inject: ['tools'], apply(scope: Context) {
+      Object.assign(agent, { ctx: createScope(scope, agent).ctx })
+    } })
     const unavailable = () => Promise.reject(new Error('No workflow operation expected'))
     registerWorkflowTools(ctx, { templates: unavailable, selection: () => null,
       start: unavailable, detail: unavailable, cancel: unavailable })
@@ -33,8 +37,9 @@ it('narrows model tools, denies a hidden body at dispatch, and removes the polic
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value as string }] },
       execute: () => { calls++; return Promise.resolve('executed') },
     })
+    let refresh: (agent: Agent) => void = () => { throw new Error('workflow policy not loaded') }
     const fiber = ctx.plugin({ name: 'workflow-binding-policy-test', inject: ['tools', 'systemPrompt', 'agents'], apply(scope: Context) {
-      installSelectionPolicy(scope, owner => bound && owner === agent.id ? { id: 'published', version: 1, name: 'Review' } : null)
+      refresh = installSelectionPolicy(scope, owner => bound && owner === agent.id ? { id: 'published', version: 1, name: 'Review' } : null)
     } })
     await fiber.await()
     const assembly = await ctx.systemPrompt.assemble({ scope: agent })
@@ -54,6 +59,7 @@ it('narrows model tools, denies a hidden body at dispatch, and removes the polic
     expect((await executeOne(ctx, { ...request, name: 'later_probe' })).isError).toBe(true)
     expect(calls).toBe(0)
     bound = false
+    refresh(agent)
     const ordinary = await ctx.systemPrompt.assemble({ scope: agent })
     expect(ordinary.tools.some(tool => tool.name === 'business_workflow_start')).toBe(false)
     expect(ordinary.tools.some(tool => tool.name === 'outside_probe')).toBe(true)

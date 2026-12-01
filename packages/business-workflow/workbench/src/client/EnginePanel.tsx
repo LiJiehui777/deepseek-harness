@@ -1,6 +1,6 @@
 /** Render Flowable state and explicit local-operator actions. */
-import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EngineFace, EngineState } from './engine-controller.ts'
 import { parseDraft } from '../shared/draft.ts'
 import css from './Workbench.module.css'

@@ -8,7 +8,7 @@ English | [中文](enterprise-connectors.zh.md)
 
 ## Install and authorize
 
-Open **Plugins** in the enhanced Web profile and install `@deepseek-ai/dsh-feishu` and `@deepseek-ai/dsh-wecom` as needed. Feishu links an app, then signs in with the CLI. WeCom binds a bot by scanning its QR code. The CLI tools store their authorization under the account running DH. WeCom officially supports macOS and Windows x64.
+Open **Plugins → Connectors** in the enhanced Web profile and install `@deepseek-ai/dsh-feishu` and `@deepseek-ai/dsh-wecom` as needed. Feishu links an app, then signs in with the CLI. WeCom binds a bot by scanning its QR code. The CLI tools store their authorization under the account running DH. WeCom officially supports macOS and Windows x64.
 
 ## Run a WeCom workflow
 

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/enhanced-connectors/guide.md
+/:
+  en: bc4bc62e2368b5e4
+  zh: ec5dfdb45622e9a4
+/upgrade-the-enhanced-connectors-to-alpha-3:
+  en: 3ad1d14f9b8070d4
+  zh: f4d3a25b0534e9e8
+/upgrade-the-enhanced-connectors-to-alpha-3/change:
+  en: 5e9590ed37a00c56
+  zh: d797180517421abc
+/upgrade-the-enhanced-connectors-to-alpha-3/migration:
+  en: 70579accb8151569
+  zh: 94a81832beab9343

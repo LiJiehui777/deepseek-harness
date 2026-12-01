@@ -1,4 +1,4 @@
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { executeOne } from './execute.ts'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -17,7 +17,7 @@ async function boot() {
   ctx = new Context()
   await ctx.plugin(Loader)
   ctx.loader.builtins.include = Include
-  const modules = new Map<string, unknown>([['@deepseek-ai/dsh-agent', AgentRegistry], ['@deepseek-ai/dsh-system-prompt', SystemPrompt], ['@deepseek-ai/dsh-tools', Tools], ['@deepseek-ai/dsh-tool-executor-native', NativeExecutor], ['@deepseek-ai/dsh-tool-quality-report', Quality]])
+  const modules = new Map<string, unknown>([['@deepseek-ai/dsh-agent', AgentRegistry], ['@deepseek-ai/dsh-system-prompt', SystemPrompt], ['@deepseek-ai/dsh-tools', Tools], ['@deepseek-ai/dsh-tool-registry-native', NativeExecutor], ['@deepseek-ai/dsh-tool-quality-report', Quality]])
   ctx.loader.internal = { version: 'v2', async import(name: string) { if (!modules.has(name)) throw new Error(name); return modules.get(name) } } as unknown as NonNullable<typeof ctx.loader.internal>
   await ctx.loader.create({ name: 'cordis:include', config: { path: new URL('./fixtures/cordis.yml', import.meta.url).href } })
   await ctx.loader.await()
@@ -47,9 +47,9 @@ it('unregisters its tool when the plugin fiber is disposed', async () => {
   await root.plugin(AgentRegistry); await root.plugin(SystemPrompt); await root.plugin(Tools); await root.plugin(NativeExecutor)
   const fiber = root.plugin(Quality, { maxReportBytes: 4096, maxItems: 30 })
   await fiber.await()
-  expect(root.tools.schemas().map(tool => tool.name)).toContain('quality_report_review')
+  expect(root.tools.getAll().map(tool => tool.name)).toContain('quality_report_review')
   await fiber.dispose()
-  expect(root.tools.schemas().map(tool => tool.name)).not.toContain('quality_report_review')
+  expect(root.tools.getAll().map(tool => tool.name)).not.toContain('quality_report_review')
 })
 
 it('deduplicates structural issues and accepts missing sections only as an invalid draft', async () => {

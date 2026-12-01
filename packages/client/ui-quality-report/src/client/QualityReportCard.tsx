@@ -1,6 +1,6 @@
 /** A review card derived exclusively from persisted tool-result metadata. */
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './QualityReportCard.module.css'
 
 const issueLabels = new Set([

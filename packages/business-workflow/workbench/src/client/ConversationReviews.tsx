@@ -1,8 +1,8 @@
 /** Review cards above the conversation composer, with DH-owned details over the same engine task. */
 import { useMemo } from 'react'
 import clsx from 'clsx'
-import { Button, Modal, MarkdownText, Tag, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, Modal, MarkdownText, Tag, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { ReviewFace } from './review-controller.ts'

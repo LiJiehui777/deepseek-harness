@@ -1,7 +1,7 @@
 /** Read-only engine evidence for the run selected from the conversation card. */
 import clsx from 'clsx'
-import { Button, Modal, Tag, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, Modal, Tag, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ReviewFace, ReviewState } from './review-controller.ts'
 import { parseDraft } from '../shared/draft.ts'
 import css from './ConversationReviews.module.css'

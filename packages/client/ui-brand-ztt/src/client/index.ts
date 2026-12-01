@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { ZttDocumentTitle, ZttHero, ZttMark, ZttName } from './Brand.tsx'
 import { en, NS, zh, type ZttBrandKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Standalone ZTT product identity. */
     'ztt-brand': ZttBrandKey

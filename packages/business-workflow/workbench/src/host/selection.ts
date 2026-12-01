@@ -1,5 +1,6 @@
 /** Conversation binding reduces model-visible tools and enforces the same restriction at dispatch. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { WorkflowChoice } from '../shared/runtime.ts'
@@ -22,8 +23,9 @@ export const selectionInstruction = 'This conversation is bound to the selected 
 /** Install plugin-owned admission and prompt contributions over the authoritative binding table.
  * @param ctx - tools and prompt registries.
  * @param selected - authoritative per-conversation choice; null allows ordinary chat.
+ * @returns refreshes the active Agent restrictions after a binding commits.
  */
-export function installSelectionPolicy(ctx: Context, selected: (owner: string) => WorkflowChoice | null): void {
+export function installSelectionPolicy(ctx: Context, selected: (owner: string) => WorkflowChoice | null): (agent: Agent) => void {
   const ownerFor = (scope: object | undefined) => ctx.agents.list().find(agent => agent === scope)?.id
   // A registry guard is monotonic: later scope registrations cannot restore denied bodies.
   ctx.tools.guard((exec) => {
@@ -32,13 +34,27 @@ export function installSelectionPolicy(ctx: Context, selected: (owner: string) =
     if (!choice && exec.name === 'business_workflow_start') return 'WORKFLOW_SELECTION_REQUIRED'
     if (choice && !allowed.has(exec.name)) return 'WORKFLOW_CONVERSATION_REQUIRES_SELECTED_WORKFLOW'
   })
-  ctx.on('tools/model-denied', (definition, scope) => {
-    const owner = ownerFor(scope)
-    if (!owner) return
-    const choice = selected(owner)
-    if (choice && !allowed.has(definition.name)) return 'WORKFLOW_CONVERSATION_REQUIRES_SELECTED_WORKFLOW'
-    if (!choice && definition.name === 'business_workflow_start') return 'WORKFLOW_SELECTION_REQUIRED'
+  const restrictions = new Map<Agent, { bound: boolean; release: () => void }>()
+  const refresh = (agent: Agent): void => {
+    const bound = selected(agent.id) !== null
+    const previous = restrictions.get(agent)
+    if (previous?.bound === bound) return
+    const release = agent.ctx.tools.restrict(bound
+      ? { allow: [...allowed], includeOwn: true }
+      : { deny: ['business_workflow_start'], includeOwn: true })
+    restrictions.set(agent, { bound, release })
+    previous?.release()
+  }
+  ctx.on('agent/created', ({ agent }) => { refresh(agent) })
+  ctx.on('agent/disposed', ({ agent }) => {
+    restrictions.get(agent)?.release()
+    restrictions.delete(agent)
   })
+  ctx.effect(() => () => {
+    for (const { release } of restrictions.values()) release()
+    restrictions.clear()
+  }, 'workflow tool restrictions')
+  for (const agent of ctx.agents.list()) refresh(agent)
   ctx.systemPrompt.context({ name: 'business-workflow:conversation', order: ctx.systemPrompt.getSectionOrder('TOOL_WORKFLOW'),
     text: ({ scope }) => {
       const owner = ownerFor(scope)
@@ -46,4 +62,5 @@ export function installSelectionPolicy(ctx: Context, selected: (owner: string) =
       return owner ? choice ? `${selectionInstruction}\n\nSelected workflow: ${JSON.stringify(choice)}` : ordinaryInstruction : ''
     },
   })
+  return refresh
 }

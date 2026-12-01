@@ -17,7 +17,7 @@ import { EngineController } from './engine-controller.ts'
 import { ReviewController } from './review-controller.ts'
 import { ConversationReviews } from './ConversationReviews.tsx'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Business-workflow editing and simulation copy. */
     'business-workflow': WorkbenchKey

@@ -1,6 +1,6 @@
 /** Name-based, staged knowledge-base selection with a bounded scroll area. */
 import { useEffect, useRef, useState } from 'react'
-import { IconChevronDownOutlineRegular, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconChevronDownOutlineRegular, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RagflowCardFace, RagflowCardState } from './ragflow-card-controller.ts'
 import type { PluginsSettingsLocaleKey } from './locales.ts'
 import fields from './fields.module.css'

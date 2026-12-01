@@ -6,7 +6,7 @@ import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import type {} from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
@@ -80,6 +80,7 @@ export class BusinessWorkflows extends TypertRemoteService {
   private readonly starts = new Map<string, Promise<ProcessDetail>>()
   private readonly reviews = new Set<ProcessId>()
   private conversationRuns: ConversationRuns | undefined
+  private refreshSelection?: (agent: Agent) => void
   private readonly active = new Map<string, { controller: AbortController; done: Promise<void> }>()
 
   constructor(ctx: Context, private readonly config: Config) {
@@ -118,7 +119,7 @@ export class BusinessWorkflows extends TypertRemoteService {
       },
       detail: id => this.detail(id), cancel: id => this.cancel(id),
     })
-    installSelectionPolicy(this.ctx, owner => this.selection(owner))
+    this.refreshSelection = installSelectionPolicy(this.ctx, owner => this.selection(owner))
     this.following.resumeExisting()
     this.worker = this.work()
   }
@@ -190,6 +191,7 @@ export class BusinessWorkflows extends TypertRemoteService {
       }
       signal.throwIfAborted()
       await table.put(sessionId, { sessionId, tenantId: this.config.tenantId, revision: request.expectedRevision + 1, selection })
+      this.refreshSelection?.(agent)
     }))
     return this.conversationWorkflow(sessionId)
   }

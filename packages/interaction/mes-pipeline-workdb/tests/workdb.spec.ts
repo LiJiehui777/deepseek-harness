@@ -169,11 +169,11 @@ describe('openWorkDatabase', () => {
   it('rejects a duplicate queue row for the same (module, biz_key, target)', () => {
     const handle = open()
     const insert = handle.db.prepare(`
-      INSERT INTO push_record (module, biz_key, approved_at) VALUES (?, ?, ?)
+      INSERT INTO push_record (module, biz_key, target, approved_at) VALUES (?, ?, ?, ?)
     `)
-    insert.run('报工信息', 'WO-1', 'now')
-    expect(() => insert.run('报工信息', 'WO-1', 'now')).toThrow(/UNIQUE/)
-    expect(() => insert.run('报工信息', 'WO-1', 'other-target')).not.toThrow()
+    insert.run('报工信息', 'WO-1', 'first-target', 'now')
+    expect(() => insert.run('报工信息', 'WO-1', 'first-target', 'now')).toThrow(/UNIQUE/)
+    expect(() => insert.run('报工信息', 'WO-1', 'other-target', 'now')).not.toThrow()
   })
 
   it('cascades a deleted item to its decisions', () => {

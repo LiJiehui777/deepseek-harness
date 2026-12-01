@@ -76,13 +76,14 @@ if [ ! -d "$DSH_ENHANCED_HOME/profiles/enhanced" ]; then
 fi
 ```
 
-Before the first start, open `.local/enhanced-home/profiles/enhanced/package.json` (or the equivalent path under your selected home). The Web template selects only the first two bundles below. Append the two enhanced bundles to `dsh.profile.bundles` so the new profile has this list. Keep the other manifest fields and any additional bundles already used by an existing deployment.
+Before the first start, open `.local/enhanced-home/profiles/enhanced/package.json` (or the equivalent path under your selected home). The Web template selects only the first two bundles below. Append the three enhanced bundles to `dsh.profile.bundles` so the new profile has this list. Keep the other manifest fields and any additional bundles already used by an existing deployment.
 
 ```json
 [
   "@deepseek-ai/dsh-base",
   "@deepseek-ai/dsh-web-app",
   "@deepseek-ai/dsh-plugin-management",
+  "@deepseek-ai/dsh-client-ui-connectors",
   "@deepseek-ai/dsh-tool-ragflow-connector"
 ]
 ```
@@ -124,7 +125,7 @@ DH listens on `http://127.0.0.1:3001/`. Open the complete URL printed by the ter
 
 On first entry, select a local workspace directory, then complete the model setup before sending a chat request or running an analysis node. API keys are managed by the native credential service. You can also provide `DEEPSEEK_API_KEY` through a private environment; no model key is needed for the built-in data-transfer/approval connection check.
 
-Open Plugins to configure the connectors your enhanced profile loads. To use MES, append `@deepseek-ai/dsh-tool-postgres-connector` to `dsh.profile.bundles` from step 3, keep the existing entries, and restart DH.
+Use Plugins → Connectors for official WeCom, Feishu and custom MCP. Configure MES and RAGFlow under Plugins → Installed → Built-in plugin settings. Existing deployments can follow the [enhanced upgrade guide](docs/upgrade-guide/v0.2.3-alpha.3/enhanced-connectors/guide.md). To use MES, append `@deepseek-ai/dsh-tool-postgres-connector` to `dsh.profile.bundles` from step 3, keep the existing entries, and restart DH.
 
 - [Feishu and WeCom](docs/user/enterprise-connectors.md): install the official plugins and authorize their CLI accounts.
 - [RAGFlow](docs/user/ragflow-connector.md): provide an independently running service, an API key and selected knowledge bases.

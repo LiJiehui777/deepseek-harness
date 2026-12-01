@@ -4,7 +4,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { IndexInjection } from '@deepseek-ai/dsh-host-webserver'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { apply as applyLocale, inject as localeInject } from '@deepseek-ai/dsh-client-locale/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
@@ -54,6 +54,11 @@ const standardProps = {
   useWorkspaceAccess: unusedHook,
   useContextMenu: unusedHook,
   usePanelInfo,
+  useDocumentPortal: unusedHook,
+  useDocumentViewport: unusedHook,
+  useTheme: unusedHook,
+  useMediaQuery: unusedHook,
+  useMobile: unusedHook,
   useResource,
   useWorkspaces: unusedHook,
 } satisfies GlobalStandardProps

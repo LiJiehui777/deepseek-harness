@@ -7,7 +7,10 @@ import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchCons
 import { ZH_BROWSER_LOCALE } from './support.ts'
 
 it('renders the ZTT identity, keeps sidebar navigation usable, and retains native connector settings', async () => {
-  const scaffold = await launchWebScaffold({ profile: { packages: ['tool-ragflow-connector'].map(name => ({ dir: fileURLToPath(new URL('../../../packages/interaction/' + name, import.meta.url)), enabled: true })) }, extraOverlayPath: fileURLToPath(new URL('../../cli/config/examples/ztt/cordis.yml', import.meta.url)) })
+  const packages = ['interaction/tool-ragflow-connector', 'interaction/tool-postgres-connector', 'experimental/client-ui-connectors']
+    .map(name => ({ dir: fileURLToPath(new URL(`../../../packages/${name}`, import.meta.url)), enabled: true }))
+  const scaffold = await launchWebScaffold({ profile: { packages },
+    extraOverlayPath: fileURLToPath(new URL('../../cli/config/examples/ztt/cordis.yml', import.meta.url)) })
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: ZH_BROWSER_LOCALE })
@@ -34,7 +37,14 @@ it('renders the ZTT identity, keeps sidebar navigation usable, and retains nativ
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.setViewportSize({ width: 1440, height: 960 })
     await page.getByRole('button', { name: '插件', exact: true }).click()
-    await page.locator('[data-plugin-item="ragflow-connector"] button').first().click()
+    const panel = page.locator('[data-plugin-panel]')
+    await panel.getByRole('tab', { name: '连接器', exact: true }).click()
+    await panel.locator('[data-connector="feishu"]').waitFor()
+    await panel.locator('[data-connector="wecom"]').waitFor()
+    await panel.getByRole('tab', { name: '已安装', exact: true }).click()
+    const mes = panel.locator('[data-plugin-item="tool-postgres-connector"]')
+    await mes.waitFor()
+    await panel.locator('[data-plugin-item="ragflow-connector"] button').first().click()
     await page.getByLabel('RAGFlow 服务地址', { exact: true }).waitFor()
     expect(tripwire.pageErrors).toEqual([])
   } finally {

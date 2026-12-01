@@ -7,7 +7,7 @@
 - id: tools
   name: '@deepseek-ai/dsh-tools'
 - id: native-executor
-  name: '@deepseek-ai/dsh-tool-executor-native'
+  name: '@deepseek-ai/dsh-tool-registry-native'
 - id: credentials
   name: test:credentials
 - id: ragflow-connector

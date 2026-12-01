@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import { Button, Input, IconSettingsOutlineRegular, IconThinkOutlineRegular, IconBranchOutlineRegular, IconUserOutlineRegular,
   IconLoadingOutlineRegular, IconPlayOutlineRegular, IconStopFillRegular, IconTrashOutlineRegular, IconCodeOutlineRegular,
-  IconChevronDownOutlineRegular, IconLinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+  IconChevronDownOutlineRegular, IconLinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { ACTION_IDS } from '../shared/draft.ts'
 import type { DraftNode, NodeKind } from '../shared/types.ts'
 import type { WorkbenchKey } from './locales.ts'

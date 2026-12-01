@@ -8,7 +8,7 @@ description: "在 DH 增强版配置中安装和授权飞书、企业微信官�
 
 ## 安装与授权
 
-在增强版 Web 界面的**插件**页，按需安装 `@deepseek-ai/dsh-feishu` 和 `@deepseek-ai/dsh-wecom`。飞书先关联应用，再通过 CLI 登录。企业微信扫描二维码绑定机器人。CLI 的授权保存在运行 DH 的系统账号下。企微官方支持 macOS 和 Windows x64。
+在增强版 Web 界面的**插件 → 连接器**中，按需安装 `@deepseek-ai/dsh-feishu` 和 `@deepseek-ai/dsh-wecom`。飞书先关联应用，再通过 CLI 登录。企业微信扫描二维码绑定机器人。CLI 的授权保存在运行 DH 的系统账号下。企微官方支持 macOS 和 Windows x64。
 
 ## 运行企业微信工作流
 

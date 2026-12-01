@@ -1,6 +1,6 @@
 /** Normalize the official WeCom CLI page into the saved workflow action's result. */
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-wecom'
+import type {} from '@deepseek-ai/dsh-cli-account'
 import { object } from './flowable.ts'
 
 const query = { page_size: 10, status_filter: ['proceed'] } as const
@@ -21,12 +21,17 @@ function pick(row: Record<string, unknown>, keys: readonly string[]) {
  * @returns the existing action's bounded reference data and pagination fields.
  */
 export async function readWecomTodos(ctx: Context, signal: AbortSignal) {
-  const read = ctx.get('wecomPendingTodos')
-  if (!read) throw new Error('WECOM_TODOS_UNAVAILABLE')
-  const output = await read(query.page_size, signal)
+  const args = ['todo', 'list', '--json', JSON.stringify({ limit: query.page_size, status_filter: query.status_filter })]
+  const command = ctx.get('cliAccounts')?.runRegistered('@deepseek-ai/dsh-wecom', args, signal)
+  if (!command) throw new Error('WECOM_TODOS_UNAVAILABLE')
+  const output = await command.catch(() => {
+    signal.throwIfAborted()
+    throw new Error('WECOM_TODOS_READ_FAILED')
+  })
   signal.throwIfAborted()
+  if (output.exitCode !== 0) throw new Error('WECOM_TODOS_READ_FAILED')
   try {
-    const decoded: unknown = JSON.parse(output)
+    const decoded: unknown = JSON.parse(output.stdout)
     const page = object(decoded)
     if ((page.errcode !== undefined && page.errcode !== 0) || page.error || !Array.isArray(page.items)) {
       throw new Error('WECOM_TODOS_INVALID_RESULT')

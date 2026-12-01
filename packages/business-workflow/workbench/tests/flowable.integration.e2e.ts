@@ -1,3 +1,4 @@
+import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 /** Opt-in real Flowable acceptance; each run owns a separate tenant and cleans its deployments. */
 import Storage, { storageBackendServiceKey } from '@deepseek-ai/dsh-storage'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
@@ -51,6 +52,7 @@ describe.skipIf(!password || !baseUrl)('business workflow against Flowable', () 
     await ctx.plugin(SessionProjectionRegistry).await()
     await ctx.plugin(SystemPrompt).await()
     await ctx.plugin(ToolRuntime).await()
+    await ctx.plugin(NativeRegistry).await()
     ctx.provide('credentials', { resolve: () => Promise.resolve({ value: password, source: 'env' }) } as never)
     fiber = ctx.plugin(BusinessWorkflows, config)
     await fiber.await()

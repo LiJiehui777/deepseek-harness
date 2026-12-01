@@ -11,7 +11,7 @@ import { PostgresCardController, POSTGRES_NS } from './postgres-card-controller.
 import { PostgresCard } from './PostgresCard.tsx'
 import { en, zh, type PluginsSettingsLocaleKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Saved connector configuration copy. */
     'settings.connectors': PluginsSettingsLocaleKey

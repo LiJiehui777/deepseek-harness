@@ -3,8 +3,8 @@ import { useState } from 'react'
 import clsx from 'clsx'
 import { Button, Menu, Tag, Tooltip, IconCheckOutlineRegular, IconClockOutlineRegular,
   IconEllipsisOutlineRegular, IconLoadingOutlineRegular, IconRefreshOutlineRegular,
-  IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+  IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ConversationFollow, ConversationReviewTask, ProcessId } from '../shared/runtime.ts'
 import type { ReviewFace } from './review-controller.ts'
 import css from './ConversationReviews.module.css'

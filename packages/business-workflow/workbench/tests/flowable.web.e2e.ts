@@ -101,6 +101,10 @@ describe.skipIf(!password || !baseUrl || MODE === 'record')('business workflow: 
       await capture('engine-wait')
       await panel.getByRole('button', { name: '确认数据已到达', exact: true }).click()
       await panel.getByText('已完成', { exact: true }).first().waitFor({ timeout: 15_000 })
+      await expect.poll(async () => {
+        await panel.getByRole('button', { name: '刷新引擎状态', exact: true }).click()
+        return panel.getByRole('button', { name: new RegExp(`^Flowable 接入验证 已完成 ${id}$`) }).count()
+      }).toBe(1)
       await capture('engine-completed')
       await page.reload({ waitUntil: 'load' })
       await page.getByRole('button', { name: '工作流', exact: true }).click()

@@ -22,7 +22,7 @@ import { readHostReturnBootstrap } from '../config.ts'
 export type { HostAgentBrandingInjected } from './HostAgentBranding.tsx'
 export type { HostReturnKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Copy for leaving dsh Web and returning to its embedding application. */
     'host-return': HostReturnKey

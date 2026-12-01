@@ -1,6 +1,6 @@
 /** Native Plugins-settings page for host-owned channel accounts. */
 import { useCallback, useEffect, useState } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { NS } from './locales.ts'
 import css from './ChannelPluginsPanel.module.css'

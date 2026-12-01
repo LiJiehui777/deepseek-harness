@@ -1,4 +1,5 @@
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { projectToolSchema } from '@deepseek-ai/dsh-tools'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { executeOne } from './execute.ts'
 import { createServer, type Server } from 'node:http'
 import { once } from 'node:events'
@@ -62,7 +63,7 @@ async function boot(loader = false, overrides: Partial<Connector.Config> = {}): 
     await ctx.plugin(Loader)
     ctx.loader.builtins.include = Include
     const credentials = { apply(context: Context) { context.plugin(MemoryCredentials, { RAGFLOW_API_KEY: 'test-private-key' }) } }
-    const modules = new Map<string, unknown>([['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry], ['@deepseek-ai/dsh-agent', AgentRegistry], ['@deepseek-ai/dsh-system-prompt', SystemPrompt], ['@deepseek-ai/dsh-tools', Tools], ['@deepseek-ai/dsh-tool-executor-native', NativeExecutor], ['test:credentials', credentials], ['@deepseek-ai/dsh-tool-ragflow-connector', Connector]])
+    const modules = new Map<string, unknown>([['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry], ['@deepseek-ai/dsh-agent', AgentRegistry], ['@deepseek-ai/dsh-system-prompt', SystemPrompt], ['@deepseek-ai/dsh-tools', Tools], ['@deepseek-ai/dsh-tool-registry-native', NativeExecutor], ['test:credentials', credentials], ['@deepseek-ai/dsh-tool-ragflow-connector', Connector]])
     ctx.loader.internal = { version: 'v2', import(name: string) { return Promise.resolve(modules.get(name)) } } as unknown as NonNullable<typeof ctx.loader.internal>
     directory = await mkdtemp(join(tmpdir(), 'ragflow-loader-'))
     const file = join(directory, 'cordis.yml')
@@ -85,15 +86,16 @@ function execute(root: Context, tool = 'ragflow_retrieval', args: Record<string,
 }
 it('boots the native connector through Loader and retrieves cited knowledge over real HTTP', async () => {
   const root = await boot(true)
-  expect(root.tools.schemas()).toMatchSnapshot('native knowledge tools')
+  expect(root.tools.getAll().map(tool => projectToolSchema(tool, false))).toMatchSnapshot('native knowledge tools')
   const result = await execute(root)
   expect(result.isError).toBe(false)
   expect(result.content).toMatchSnapshot('cited RAGFlow evidence')
   expect(requests[0]).toMatchObject({ path: '/api/v1/retrieval', auth: 'Bearer test-private-key', body: { dataset_ids: ['kb_a'], question: '检查结果如何？', highlight: false } })
   expect(JSON.stringify(result)).not.toContain('test-private-key')
-  const tools = root.tools
-  await root.fiber.dispose()
-  expect(tools.schemas()).toEqual([])
+  const entry = [...root.loader.entries()].find(row => row.options.name === '@deepseek-ai/dsh-tool-ragflow-connector')
+  expect(entry?.fiber).toBeDefined()
+  await entry?.fiber?.dispose()
+  expect(root.tools.getAll()).toEqual([])
 })
 it('lists allowed dataset metadata without copying documents or unknown response fields', async () => {
   const root = await boot()

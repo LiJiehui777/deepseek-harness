@@ -118,7 +118,7 @@ export function workOrderStatus(state: unknown): { value: number; known: boolean
  */
 export function sgTime(value: unknown): string | null {
   if (value === null || value === undefined || value === '') return null
-  const date = value instanceof Date ? value : new Date(String(value))
+  const date = value instanceof Date ? value : new Date(typeof value === 'number' ? value : String(value))
   if (Number.isNaN(date.getTime())) return null
   const pad = (part: number): string => String(part).padStart(2, '0')
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`

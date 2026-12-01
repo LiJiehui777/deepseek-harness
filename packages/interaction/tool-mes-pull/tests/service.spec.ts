@@ -222,14 +222,14 @@ describe('pullByKey, statement construction', () => {
   })
 
   it('uses the declared key type unless the caller overrides it', async () => {
-    const queries = await source({ '10_a.sql': '-- @module: workOrder\n-- @key: order_no\nSELECT 1 WHERE c = :keyType' })
+    const queries = await source({ '10_a.sql': '-- @module: workOrder\n-- @key: order_no\nSELECT 1 WHERE c = :keyType AND k = :key' })
     const { run, asked } = runner()
     const handle = db()
     expect((await pullByKey({ db: handle, runner: run, source: queries }, pullOptions())).keyType).toBe('order_no')
     expect(asked[0]?.sql).toContain("c = 'order_no'")
-    const overridden = await pullByKey({ db: handle, runner: run, source: queries }, pullOptions({ keyType: 'order_no', keyValue: 'X' }))
-    expect(overridden.keyType).toBe('order_no')
-    expect(asked[1]?.sql).toContain("c = 'X'")
+    const overridden = await pullByKey({ db: handle, runner: run, source: queries }, pullOptions({ keyType: 'contract_no', keyValue: 'X' }))
+    expect(overridden.keyType).toBe('contract_no')
+    expect(asked[1]?.sql).toContain("c = 'contract_no' AND k = 'X'")
   })
 
   it('rejects an empty key', async () => {
@@ -349,8 +349,10 @@ describe('pullByKey, result summary', () => {
       'FROM b': [{ optaskNo: 'B', state: '05canceled' }],
     })
     const result = await pullByKey({ db: db(), runner: run, source: queries }, pullOptions())
-    expect(result.modules.map(module => module.warnings)).toEqual([1, 2])
+    expect(result.modules.map(module => module.warnings)).toEqual([1, 1])
     expect(result.warnings).toHaveLength(2)
+    expect(result.warnings[1]?.message).toContain('not in the MES mapping table')
+    expect(result.warnings[1]?.message).toContain('cancelled')
   })
 })
 

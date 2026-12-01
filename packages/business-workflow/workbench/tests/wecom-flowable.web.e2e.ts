@@ -14,7 +14,7 @@ import { REPO_ROOT } from '../../../../apps/web/tests/support.ts'
 import { FlowableClient, string } from '../src/host/flowable.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ProcessId } from '../src/shared/runtime.ts'
-import type {} from '@deepseek-ai/dsh-wecom'
+import type {} from '@deepseek-ai/dsh-cli-account'
 
 const baseUrl = process.env.DSH_FLOWABLE_TEST_URL
 const password = process.env.DSH_FLOWABLE_TEST_PASSWORD
@@ -85,19 +85,21 @@ describe.skipIf(!baseUrl || !password || MODE === 'record')('WeCom → DH → Fl
       .replace('baseUrl: http://127.0.0.1:8082/flowable-rest/', `baseUrl: ${baseUrl}`)
     await writeFile(overlayPath, base + '\n- id: agent-default-model\n  config:\n    provider: wecom-workflow-fixture\n    model: fixture\n')
     const scaffold = await launchWebScaffold({ extraOverlayPath: overlayPath })
-    const readPendingTodos = vi.fn((limit: number, signal: AbortSignal) => {
+    const readPendingTodos = vi.spyOn(scaffold.ctx.cliAccounts, 'runRegistered').mockImplementation((name, args, signal) => {
+      expect(name).toBe('@deepseek-ai/dsh-wecom')
+      expect(args).toEqual(['todo', 'list', '--json', '{"limit":10,"status_filter":["proceed"]}'])
       signal.throwIfAborted()
-      expect(limit).toBe(10)
-      return Promise.resolve(JSON.stringify({ items: [{ todo_id: 'td_quality', title: 'Review inspection report',
-        status: 'proceed', credential: 'fixture-secret' }], has_more: false }))
+      return Promise.resolve({ exitCode: 0, stderr: '', stdout: JSON.stringify({
+        items: [{ todo_id: 'td_quality', title: 'Review inspection report', status: 'proceed', credential: 'fixture-secret' }],
+        has_more: false,
+      }) })
     })
-    await scaffold.ctx.plugin((ctx) => { ctx.provide('wecomPendingTodos', readPendingTodos) })
     const model = new TodoModel()
     const unregister = scaffold.ctx.llm.registerAdapter(['wecom-workflow-fixture'], model)
     const boundaries: Array<{ id: string; type: string; reason: string }> = []
     scaffold.ctx.on('session/event', (session, event) => {
       if (event.type === 'turn/start' || event.type === 'turn/end') boundaries.push({ id: session.id, type: event.type,
-        reason: event.type === 'turn/end' ? event.data.reason.kind : '' })
+        reason: event.type === 'turn/end' ? JSON.stringify(event.data.reason) : '' })
     })
     const browser = await chromium.launch()
     try {
@@ -334,7 +336,7 @@ describe.skipIf(!baseUrl || !password || MODE === 'record')('WeCom → DH → Fl
       expect(run.completed).toContain('wecom-todos-4')
       await owner.whenIdle()
       expect(boundaries.filter(event => event.id === owner.id).map(event => event.type)).toEqual(['turn/start', 'turn/end'])
-      expect(model.chatCalls).toBe(3)
+      expect(model.chatCalls, JSON.stringify(boundaries.filter(event => event.id === owner.id))).toBe(3)
       await page.getByRole('treeitem').filter({ hasText: '帮我整理待办' }).first().click()
       await page.getByText('工作流已完成，人工审核通过。最终整理结果：' + summary, { exact: true }).waitFor()
       await expect(scaffold.ctx.businessWorkflows.selectConversationWorkflow(owner.id, { expectedRevision: 0, selection: null }))

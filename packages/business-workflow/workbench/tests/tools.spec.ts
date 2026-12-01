@@ -1,4 +1,5 @@
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { projectToolSchema } from '@deepseek-ai/dsh-tools'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { executeOne } from './execute.ts'
 /** Fixed tool schemas, executor validation, and registration ownership. */
 import { Context } from '@deepseek-ai/cordis'
@@ -26,7 +27,7 @@ it('pins model-visible schemas, rejects missing identity and unknown fields, and
       registerWorkflowTools(scope, { templates: invoked, selection: () => null, start: invoked, detail: invoked, cancel: invoked })
     } })
     await fiber.await()
-    await expect(JSON.stringify(ctx.tools.schemas(), null, 2)).toMatchFileSnapshot(join(import.meta.dirname, 'expected/workflow-tools.expected.json'))
+    await expect(JSON.stringify(ctx.tools.getAll().map(tool => projectToolSchema(tool, false)), null, 2)).toMatchFileSnapshot(join(import.meta.dirname, 'expected/workflow-tools.expected.json'))
     for (const [name, args] of [
       ['business_workflow_list', {}],
       ['business_workflow_start', { workflowId: 'x', version: 1, inputs: {} }],
@@ -40,7 +41,7 @@ it('pins model-visible schemas, rejects missing identity and unknown fields, and
     }
     expect(invoked).not.toHaveBeenCalled()
     await fiber.dispose()
-    expect(ctx.tools.schemas()).toEqual([])
+    expect(ctx.tools.getAll().map(tool => projectToolSchema(tool, false))).toEqual([])
   } finally { await ctx.fiber.dispose() }
 })
 

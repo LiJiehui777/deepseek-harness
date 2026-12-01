@@ -76,13 +76,14 @@ if [ ! -d "$DSH_ENHANCED_HOME/profiles/enhanced" ]; then
 fi
 ```
 
-首次启动前，打开 `.local/enhanced-home/profiles/enhanced/package.json`（自定义目录时使用对应位置）。Web 模板只有下面前两项，请在 `dsh.profile.bundles` 中追加后两个增强版包，使新配置包含以下列表。保留文件中的其他字段；已有部署还要保留自己已使用的其他包。
+首次启动前，打开 `.local/enhanced-home/profiles/enhanced/package.json`（自定义目录时使用对应位置）。Web 模板只有下面前两项，请在 `dsh.profile.bundles` 中追加后三个增强版包，使新配置包含以下列表。保留文件中的其他字段；已有部署还要保留自己已使用的其他包。
 
 ```json
 [
   "@deepseek-ai/dsh-base",
   "@deepseek-ai/dsh-web-app",
   "@deepseek-ai/dsh-plugin-management",
+  "@deepseek-ai/dsh-client-ui-connectors",
   "@deepseek-ai/dsh-tool-ragflow-connector"
 ]
 ```
@@ -124,7 +125,7 @@ DH 监听 `http://127.0.0.1:3001/`。首次访问请打开终端打印的完整�
 
 首次进入时先选择一个本地工作区目录，再完成模型配置，然后发送对话请求或运行分析节点。API Key 由原生凭证服务管理，也可以通过私有环境提供 `DEEPSEEK_API_KEY`。内置的数据传递和人工确认接入验证不需要模型密钥。
 
-在「插件」页配置增强版已加载的连接器。使用 MES 时，在第 3 步的 `dsh.profile.bundles` 中追加 `@deepseek-ai/dsh-tool-postgres-connector`，保留其他条目，再重启 DH。
+在「插件 → 连接器」管理官方企微、飞书和自定义 MCP。在「插件 → 已安装 → 内置插件配置」设置 MES 和 RAGFlow。已有部署参见[增强版迁移说明](docs/upgrade-guide/v0.2.3-alpha.3/enhanced-connectors/guide.zh.md)。使用 MES 时，在第 3 步的 `dsh.profile.bundles` 中追加 `@deepseek-ai/dsh-tool-postgres-connector`，保留其他条目，再重启 DH。
 
 - [飞书与企业微信](docs/user/enterprise-connectors.zh.md)：安装官方插件，并分别完成 CLI 账号授权。
 - [RAGFlow](docs/user/ragflow-connector.zh.md)：准备单独运行的服务、API Key 和需要检索的知识库。

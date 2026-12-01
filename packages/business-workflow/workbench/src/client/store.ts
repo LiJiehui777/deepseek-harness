@@ -1,7 +1,7 @@
 /** Shared editor drafts and explicitly simulated interaction state, retained across panel remounts. */
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { advancePreview, copyDraft, draftNode, createNode, createTemplate, insertNode, removeNode, startPreview, validateDraft } from '../shared/draft.ts'
 import { parseDraft } from '../shared/draft.ts'
 import type { WorkflowTemplate } from '../shared/runtime.ts'

@@ -5,7 +5,7 @@
 - id: tools
   name: '@deepseek-ai/dsh-tools'
 - id: native-executor
-  name: '@deepseek-ai/dsh-tool-executor-native'
+  name: '@deepseek-ai/dsh-tool-registry-native'
 - id: quality-review
   name: '@deepseek-ai/dsh-tool-quality-report'
   config: { maxReportBytes: 4096, maxItems: 30 }

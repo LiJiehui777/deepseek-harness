@@ -129,9 +129,8 @@ describe('parseQueryFile placeholder discovery', () => {
 })
 
 describe('buildParams', () => {
-  const definition = parse('SELECT 1 WHERE a = :key AND b = :contractNo AND c = :order_no AND d = :keyType')
-
   it('maps the generic trigger and the well-known aliases to the key value', () => {
+    const definition = parse('SELECT 1 WHERE a = :key AND b = :contractNo AND c = :order_no AND d = :keyType')
     expect(buildParams(definition, 'C-1', 'contract_no')).toEqual({
       key: 'C-1',
       contractNo: 'C-1',
