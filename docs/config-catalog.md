@@ -5528,80 +5528,6 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-lsp -->
 
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-mes-pull -->
-<a id="deepseek-aidsh-tool-mes-pull"></a>
-
-## `@deepseek-ai/dsh-tool-mes-pull`
-
-- `inject`: `tools`
-- `source`: [`packages/interaction/tool-mes-pull/src/index.ts:34`](../packages/interaction/tool-mes-pull/src/index.ts)
-
-```ts config-catalog
-/**
- * Deployment settings for the pull stage.
- *
- * Every field is changeable from `cordis.yml`; the directory of `.sql`
- * definitions and the shared pool path are the deployment-varying ones.
- */
-export interface Config {
-  /** Whether pulls are allowed. Off by default so a profile can show the form first. */
-  enabled: boolean
-  /** Directory holding the `.sql` definitions; omitted uses the bundled `queries/`. */
-  queriesPath: string
-  /** Shared pool path; omitted resolves `$DSH_HOME/mes-pipeline/work.db`. */
-  dbPath: string
-  /** Default rows per module. */
-  rowLimit: number
-  /** Whether to register the pull tools on this composition. */
-  exposeTools: boolean
-}
-```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-mes-pull -->
-
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-postgres-connector -->
-<a id="deepseek-aidsh-tool-postgres-connector"></a>
-
-## `@deepseek-ai/dsh-tool-postgres-connector`
-
-- `inject`: `tools` · `credentials`
-- `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/interaction/tool-postgres-connector/src/index.ts:86`](../packages/interaction/tool-postgres-connector/src/index.ts)
-
-```ts config-catalog
-/** Loader-owned reference to the editable connection configuration. */
-type RuntimeConfig = Volatile<Config>
-
-/**
- * Server-owned connection settings; the password resolves separately on every
- * call so a rotated credential applies to the next statement.
- */
-export interface Config {
-  /** Whether this connection may issue statements. */
-  enabled: boolean
-  /** PostgreSQL host name or address. */
-  host: string
-  /** PostgreSQL TCP port. */
-  port: number | undefined
-  /** Database name to connect to. */
-  database: string
-  /** Role used for the connection. */
-  user: string
-  /** Server-side credential reference; never a literal password. */
-  passwordEnv: string
-  /** Whether the connection requires TLS. */
-  ssl: boolean
-  /** Maximum pooled connections. */
-  maxConnections: number
-  /** Maximum rows any single statement may return. */
-  maxRows: number
-  /** Statement deadline in milliseconds. */
-  timeoutMs: number
-  /** Whether to register the built-in read tools on this composition. */
-  exposeTools: boolean
-}
-```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-postgres-connector -->
-
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-present -->
 <a id="deepseek-aidsh-tool-present"></a>
 
@@ -5690,41 +5616,6 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-quality-report -->
-
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-ragflow-connector -->
-<a id="deepseek-aidsh-tool-ragflow-connector"></a>
-
-## `@deepseek-ai/dsh-tool-ragflow-connector`
-
-- `inject`: `tools` · `credentials`
-- `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/interaction/tool-ragflow-connector/src/index.ts:46`](../packages/interaction/tool-ragflow-connector/src/index.ts)
-
-```ts config-catalog
-/** Loader-owned reference to the editable retrieval configuration. */
-type RuntimeConfig = Volatile<Config>
-
-/** Server-owned connection settings; credentials resolve separately on every call. */
-export interface Config {
-  /** Whether this connection may issue requests. */
-  enabled: boolean
-  /** RAGFlow service base; /api/v1 is appended. */
-  baseURL: string
-  /** Server-side credential reference; never a literal API Key. */
-  apiKeyEnv: string
-  /** Allowed dataset identifiers; empty permits discovery only. */
-  datasetIds: string[]
-  /** Maximum evidence chunks per retrieval. */
-  maxChunks: number
-  /** Maximum datasets requested on one discovery page. */
-  maxPageSize: number
-  /** Complete UTF-8 wire and rendered result byte limit. */
-  maxResultBytes: number
-  /** HTTP request deadline, including response streaming. */
-  timeoutMs: number
-}
-```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-ragflow-connector -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-ralph -->
 <a id="deepseek-aidsh-tool-ralph"></a>
@@ -6303,7 +6194,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-wecom`
 
 - `inject`: `cliAccounts` · `upstreamSkills`
-- `source`: [`packages/connector/wecom/src/index.ts:35`](../packages/connector/wecom/src/index.ts)
+- `source`: [`packages/connector/wecom/src/index.ts:28`](../packages/connector/wecom/src/index.ts)
 
 ```ts config-catalog
 /** Where wecom-cli and the upstream guides are. */
@@ -6451,7 +6342,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-session-status` | `remoteAccess` · `sessions` · `sessionPersistence` · `typert` | [`packages/client/ui-session-status/src/index.ts`](../packages/client/ui-session-status/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings` | — | [`packages/client/ui-settings/src/index.ts`](../packages/client/ui-settings/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-agent-loop` | — | [`packages/client/ui-settings-agent-loop/src/index.ts`](../packages/client/ui-settings-agent-loop/src/index.ts) |
-| `@deepseek-ai/dsh-client-ui-settings-connectors` | — | [`packages/client/ui-settings-connectors/src/index.ts`](../packages/client/ui-settings-connectors/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-general` | — | [`packages/client/ui-settings-general/src/index.ts`](../packages/client/ui-settings-general/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-session-log` | — | [`packages/client/ui-settings-session-log/src/index.ts`](../packages/client/ui-settings-session-log/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-shell` | — | [`packages/client/ui-settings-shell/src/index.ts`](../packages/client/ui-settings-shell/src/index.ts) |
@@ -6600,7 +6490,6 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-llm-deepseek` | — | [`packages/llm/llm-deepseek/src/index.ts`](../packages/llm/llm-deepseek/src/index.ts) |
 | `@deepseek-ai/dsh-llm-mock-server` | — | [`packages/test-support/llm-mock-server/src/index.ts`](../packages/test-support/llm-mock-server/src/index.ts) |
 | `@deepseek-ai/dsh-loader-smoke` | — | [`packages/test-support/loader-smoke/src/index.ts`](../packages/test-support/loader-smoke/src/index.ts) |
-| `@deepseek-ai/dsh-mes-pipeline-workdb` | — | [`packages/interaction/mes-pipeline-workdb/src/index.ts`](../packages/interaction/mes-pipeline-workdb/src/index.ts) |
 | `@deepseek-ai/dsh-native-command` | — | [`packages/util/native-command/src/index.ts`](../packages/util/native-command/src/index.ts) |
 | `@deepseek-ai/dsh-office-frame-forwarding-bundle` | — | [`packages/experimental/office-frame-forwarding-bundle/src/index.ts`](../packages/experimental/office-frame-forwarding-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-official-bundles` | — | [`packages/util/official-bundles/src/index.ts`](../packages/util/official-bundles/src/index.ts) |

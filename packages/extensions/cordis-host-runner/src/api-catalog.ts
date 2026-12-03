@@ -3132,49 +3132,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
-    key: 'mesPull',
-    summary: 'The pull stage, shared through the Cordis context as `ctx.mesPull`.',
-    description: 'The pull stage, shared through the Cordis context as `ctx.mesPull`.',
-    methods: [
-      {
-        signature: 'async health(): Promise<PullHealth>',
-        description: 'Report whether a pull could run now.',
-        parameters: [],
-        returns: 'readiness and the reason when it is not ready.',
-      },
-      {
-        signature: 'async listQueries(): Promise<QueryDefinition[]>',
-        description: 'List the configured query modules.',
-        parameters: [],
-        returns: 'the definitions, freshly read from disk.',
-      },
-      {
-        signature: 'async pull(options: PullOptions): Promise<PullResult>',
-        description: 'Pull one key\'s data across modules and pool it for review.',
-        parameters: [{ name: 'options', description: 'key, module selection, and whether to persist.' }],
-        returns: 'the per-module summary and pool counts.',
-        throws: ['Error when pulls are disabled, the connector is absent, or the key is empty.'],
-      },
-      {
-        signature: 'async readBatch(batchId: string, module?: string, limit: number = 200): Promise<PooledItem[]>',
-        description: 'Read the items one batch wrote.',
-        parameters: [{ name: 'batchId', description: 'batch id returned by {@link pull}.' }, { name: 'module', description: 'restrict to one module.' }, { name: 'limit', description: 'maximum rows.' }],
-        returns: 'the pooled items.',
-      },
-      {
-        signature: 'async listBatches(limit: number = 20): Promise<Array<Record<string, unknown>>>',
-        description: 'List recent batches, newest first.',
-        parameters: [{ name: 'limit', description: 'maximum rows.' }],
-        returns: 'the batch rows.',
-      },
-      {
-        signature: 'dispose(): void',
-        description: 'Release the pool handle.',
-        parameters: [],
-      },
-    ],
-  },
-  {
     key: 'messageFeedback',
     summary: 'Session-log service; cold operations never construct a Session or Agent.',
     description: 'Session-log service; cold operations never construct a Session or Agent.',
@@ -3540,48 +3497,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
-    key: 'postgres',
-    summary: 'Read-only PostgreSQL access exposed as a Cordis service.',
-    description: 'Read-only PostgreSQL access exposed as a Cordis service.\n\nConsumers call the methods directly. The service owns one gateway and the connection settings snapshot, resolves the credential per call, and refuses every read while the account is disabled.',
-    methods: [
-      {
-        signature: 'reconfigure(next: Config): void',
-        description: 'Replace the connection settings; the next call rebuilds the pool.',
-        parameters: [{ name: 'next', description: 'validated settings snapshot.' }],
-      },
-      {
-        signature: 'async testConnection(): Promise<{ ok: boolean; message: string }>',
-        description: 'Report whether the connector can currently reach the database.',
-        parameters: [],
-        returns: 'connection state with a sanitized failure reason when unreachable.',
-      },
-      {
-        signature: 'async listSchemas(): Promise<PostgresSchema[]>',
-        description: 'List schemas visible to the configured role.',
-        parameters: [],
-        returns: 'schemas excluding PostgreSQL\'s internal catalogs.',
-      },
-      {
-        signature: 'async listTables( schema: string, page: number = 1, pageSize: number = 50, ): Promise<{ tables: PostgresTable[]; page: number; hasMore: boolean }>',
-        description: 'List relations in one schema.',
-        parameters: [{ name: 'schema', description: 'schema name.' }, { name: 'page', description: 'one-based page number.' }, { name: 'pageSize', description: 'relations per page.' }],
-        returns: 'one page of relation metadata.',
-      },
-      {
-        signature: 'async describeTable(schema: string, table: string): Promise<PostgresTableDetail>',
-        description: 'Describe one relation.',
-        parameters: [{ name: 'schema', description: 'schema name.' }, { name: 'table', description: 'relation name.' }],
-        returns: 'columns, defaults, comments and primary key.',
-      },
-      {
-        signature: 'async query(sql: string, limit?: number): Promise<PostgresQueryResult>',
-        description: 'Run one read-only statement with a bounded result.',
-        parameters: [{ name: 'sql', description: 'a single SELECT (or WITH ... SELECT) statement.' }, { name: 'limit', description: 'caller row limit, capped by the configured maximum.' }],
-        returns: 'rows, column names, and explicit truncation state.',
-      },
-    ],
-  },
-  {
     key: 'productAnalytics',
     summary: 'Authenticated event intake; disabled instances do not inspect identity or accept new events.',
     description: 'Authenticated event intake; disabled instances do not inspect identity or accept new events.',
@@ -3686,20 +3601,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Execute resolved inputs; program outcomes resolve as result fields.',
         parameters: [{ name: 'spec', description: 'directory, deadline, program, bindings, cancellation and supported policy.' }],
         returns: 'Captured output and the execution outcome.',
-      },
-    ],
-  },
-  {
-    key: 'ragflowCatalog',
-    summary: 'Read-only catalog for configuring the retrieval allowlist.',
-    description: 'Read-only catalog for configuring the retrieval allowlist.',
-    methods: [
-      {
-        signature: '@Remote async listDatasets(page: number, signal: AbortSignal): Promise<RagflowDatasetPage>',
-        description: 'List API-authorized knowledge-base names even when agent retrieval is disabled.',
-        parameters: [{ name: 'page', description: 'one-based page, at most 10000.' }, { name: 'signal', description: 'caller cancellation forwarded to the RAGFlow HTTP request.' }],
-        returns: 'a bounded page containing only dataset IDs and names.',
-        throws: ['RemoteError for an invalid page or an unavailable saved connection.'],
       },
     ],
   },
@@ -9642,10 +9543,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ManualCompactAgentContext extends CompactionAgentContext {\n    runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>;\n}',
   },
   {
-    name: 'MappingWarning',
-    declaration: 'export interface MappingWarning {\n    index: number;\n    bizKey: string;\n    message: string;\n}',
-  },
-  {
     name: 'MarketCompatibility',
     declaration: 'export type MarketCompatibility = {\n    readonly compatible: true;\n} | {\n    readonly compatible: false;\n    readonly runtimeVersion: string;\n    readonly requirements: Readonly<Record<string, string>>;\n    readonly exempted: boolean;\n};',
   },
@@ -10350,30 +10247,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PluginVersionList = {\n    readonly status: \'listed\';\n    readonly installed: string;\n    readonly registry: Registry;\n    readonly attempts: readonly RegistryAttempt[];\n    readonly versions: readonly PluginVersion[];\n    readonly omitted: number;\n} | {\n    readonly status: \'refused\';\n    readonly problem: \'not-updatable\' | \'not-found\' | \'network\' | \'unknown\';\n    readonly reason: string;\n    readonly attempts: readonly RegistryAttempt[];\n};',
   },
   {
-    name: 'PooledItem',
-    declaration: 'export interface PooledItem extends PulledItem {\n    id: number;\n    status: string;\n    batchId: string;\n    createdAt: string;\n}',
-  },
-  {
-    name: 'PostgresColumn',
-    declaration: 'export interface PostgresColumn {\n    name: string;\n    type: string;\n    nullable: boolean;\n    defaultValue: string | null;\n    comment: string;\n}',
-  },
-  {
-    name: 'PostgresQueryResult',
-    declaration: 'export interface PostgresQueryResult {\n    rows: Array<Record<string, unknown>>;\n    columns: string[];\n    rowCount: number;\n    truncated: boolean;\n    limit: number;\n    elapsedMs: number;\n}',
-  },
-  {
-    name: 'PostgresSchema',
-    declaration: 'export interface PostgresSchema {\n    name: string;\n    owner: string | null;\n}',
-  },
-  {
-    name: 'PostgresTable',
-    declaration: 'export interface PostgresTable {\n    schema: string;\n    name: string;\n    kind: string;\n    comment: string;\n    estimatedRows: number | null;\n}',
-  },
-  {
-    name: 'PostgresTableDetail',
-    declaration: 'export interface PostgresTableDetail {\n    schema: string;\n    name: string;\n    kind: string;\n    comment: string;\n    columns: PostgresColumn[];\n    primaryKey: string[];\n}',
-  },
-  {
     name: 'PostToolDecision',
     declaration: 'export type PostToolDecision = {\n    kind: \'accept\';\n    content?: ContentBlock[];\n    value?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'accept\';\n    value: JsonValue;\n    content?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'block\';\n    feedback: ContentBlock[];\n    info?: ToolErrorInfo;\n    additionalContexts?: UserMessage[];\n};',
   },
@@ -10594,40 +10467,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PtcRunSpec extends PtcRunRequest {\n    cwd: string;\n    timeoutMs: number | null;\n}',
   },
   {
-    name: 'PulledItem',
-    declaration: 'export interface PulledItem {\n    module: string;\n    bizKey: string;\n    source: SourceRow;\n    mapped: Record<string, unknown>;\n    warnings: string[];\n}',
-  },
-  {
-    name: 'PulledModule',
-    declaration: 'export interface PulledModule {\n    queryId: string;\n    queryName: string;\n    pushModule: string;\n    rowCount: number;\n    truncated: boolean;\n    warnings: number;\n    error?: string;\n}',
-  },
-  {
-    name: 'PullHealth',
-    declaration: 'export interface PullHealth {\n    ok: boolean;\n    ready: boolean;\n    error: string;\n    dbPath: string;\n    connector: boolean;\n    enabled: boolean;\n    items: number;\n}',
-  },
-  {
-    name: 'PullOptions',
-    declaration: 'export interface PullOptions {\n    keyValue: string;\n    keyType?: string;\n    queries?: string[];\n    persist: boolean;\n    rowLimit?: number;\n}',
-  },
-  {
-    name: 'PullResult',
-    declaration: 'export interface PullResult {\n    batchId: string;\n    keyValue: string;\n    keyType: string;\n    modules: PulledModule[];\n    totalRows: number;\n    inserted: number;\n    skipped: number;\n    warnings: MappingWarning[];\n    ok: boolean;\n}',
-  },
-  {
-    name: 'QueryDefinition',
-    declaration: 'export interface QueryDefinition {\n    id: string;\n    name: string;\n    description: string;\n    keyType: string;\n    module: string;\n    placeholders: string[];\n    sql: string;\n    file: string;\n}',
-  },
-  {
     name: 'QueueAction',
     declaration: 'export type QueueAction = {\n    readonly kind: \'edit\';\n    readonly content: readonly TextBlock[];\n} | {\n    readonly kind: \'remove\';\n} | {\n    readonly kind: \'steer\';\n};',
-  },
-  {
-    name: 'RagflowDataset',
-    declaration: 'export interface RagflowDataset {\n    id: string;\n    name: string;\n}',
-  },
-  {
-    name: 'RagflowDatasetPage',
-    declaration: 'export interface RagflowDatasetPage {\n    datasets: RagflowDataset[];\n    page: number;\n    has_more: boolean;\n}',
   },
   {
     name: 'ReadAloudStatus',
@@ -12008,10 +11849,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillViewOptions',
     declaration: 'export interface SkillViewOptions extends SkillLookupOptions {\n    readonly scope?: ScopeKey | undefined;\n}',
-  },
-  {
-    name: 'SourceRow',
-    declaration: 'export type SourceRow = Record<string, unknown>;',
   },
   {
     name: 'SpeechAutomaticChoice',
