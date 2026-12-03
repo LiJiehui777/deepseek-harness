@@ -6,7 +6,9 @@
     - id: plugin-market
       name: '@deepseek-ai/dsh-plugin-market'
       disabled: !!js "!ctx.get('profileContext')"
+    # The Discover tab is hidden in this distribution; the catalog tab replaces it.
     - id: ui-plugin-market
       name: '@deepseek-ai/dsh-client-ui-plugin-market'
+      disabled: true
     - id: ui-plugin-market-catalog
       name: '@deepseek-ai/dsh-client-ui-plugin-catalog'

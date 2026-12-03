@@ -73,9 +73,14 @@ function categoriesOf(metadata: any): any {
     .sort((a: any, b: any) => rank(a.id) - rank(b.id))
 }
 
+/** 侧栏只显示部门短名：去掉末尾的「部」字，内部 id 保持不变。 */
+function shortDeptTitle(title: any): any {
+  return typeof title === 'string' && title.length > 1 && title.endsWith('部') ? title.slice(0, -1) : title
+}
+
 function departmentsOf(metadata: any): any {
   const declared = metadata && metadata.labels ? metadata.labels : {}
-  return Object.keys(declared).map(id => ({ id, title: textOf(declared[id].title) || id }))
+  return Object.keys(declared).map(id => ({ id, title: shortDeptTitle(textOf(declared[id].title) || id) }))
 }
 
 /** 一个插件的部门：没挂任何部门标签 = 全员推荐。 */

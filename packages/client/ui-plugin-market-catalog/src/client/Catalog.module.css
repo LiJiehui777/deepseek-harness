@@ -16,7 +16,7 @@
 .pmc_sourceHint{margin:8px 0 0;font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption)}
 .pmc_watermark{position:absolute;right:-32px;top:-28px;width:min(58%,640px);aspect-ratio:900/306;background-repeat:no-repeat;background-position:top right;background-size:contain;opacity:.07;pointer-events:none;z-index:-1}
 .pmc_layout{display:flex;gap:20px;align-items:flex-start}
-.pmc_rail{flex:none;width:184px;display:flex;flex-direction:column;gap:2px;padding:10px 8px;border:.5px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}
+.pmc_rail{flex:none;width:148px;display:flex;flex-direction:column;gap:2px;padding:10px 8px;border:.5px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}
 .pmc_railTitle{margin:2px 8px 8px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption);font-weight:600;letter-spacing:.02em}
 .pmc_railItem{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:18px;text-align:start;cursor:pointer}
 .pmc_railItem:hover{background:var(--dsw-alias-interactive-bg-hover)}
