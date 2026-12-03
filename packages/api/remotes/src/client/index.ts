@@ -40,12 +40,8 @@ import workspaceFilesRemote from '@deepseek-ai/dsh-api-workspace-files/remote'
 import webRemote from '@deepseek-ai/dsh-web/remote'
 import businessWorkflowsRemote from '@deepseek-ai/dsh-business-workflow-workbench/remote'
 export type {} from '@deepseek-ai/dsh-business-workflow-workbench/remote'
-import ragflowRemote from '@deepseek-ai/dsh-tool-ragflow-connector/remote'
 import type { ClientRemote } from '@deepseek-ai/dsh-api-gateway/client'
 
-
-export type { RagflowDataset, RagflowDatasetPage } from '@deepseek-ai/dsh-tool-ragflow-connector/types'
-export type {} from '@deepseek-ai/dsh-tool-ragflow-connector/remote'
 
 export type { ClientRemote } from '@deepseek-ai/dsh-api-gateway/client'
 export type {
@@ -222,7 +218,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       permissionPresetsRemote, subagentsRemote, sessionRemote, sessionStatusRemote, jobRemote,
       workspaceRemote, workspaceFilesRemote, terminalRemote,
       officeKitRemote, userQuestionsRemote, webRemote, actionCardsRemote, pluginRecommendationsRemote,
-      ragflowRemote, businessWorkflowsRemote,
+      businessWorkflowsRemote,
     ]) {
       disposers.push(await ctx.remote.$mount(contribution))
     }

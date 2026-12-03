@@ -6,10 +6,6 @@
  * `.agents/notes/archived/process/2026-07-02-tool-schema-catalog.md`.
  */
 
-import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
-import * as ToolRagflowConnector from '@deepseek-ai/dsh-tool-ragflow-connector'
-import * as ToolPostgres from '../packages/interaction/tool-postgres-connector/src/index.ts'
-import * as ToolMesPull from '../packages/interaction/tool-mes-pull/src/index.ts'
 import * as ToolQualityReport from '@deepseek-ai/dsh-tool-quality-report'
 import { globSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
@@ -224,32 +220,6 @@ export interface ToolPackage {
  * guard proves it is exhaustive against the on-disk glob.
  */
 const TOOL_PACKAGES: ToolPackage[] = [
-  {
-    pkg: '@deepseek-ai/dsh-tool-postgres-connector', dir: 'tool-postgres-connector',
-    source: 'packages/interaction/tool-postgres-connector/src/index.ts',
-    requires: ['ctx.tools', 'ctx.credentials'], writes: ['tool/call', 'tool/result'],
-    async mount(ctx) {
-      ctx.provide('credentials', { resolve: () => Promise.resolve(undefined) } as unknown as CredentialProvider)
-      await ctx.plugin(ToolPostgres)
-    },
-  },
-  {
-    pkg: '@deepseek-ai/dsh-tool-mes-pull', dir: 'tool-mes-pull',
-    source: 'packages/interaction/tool-mes-pull/src/index.ts',
-    requires: ['ctx.tools', 'ctx.postgres'], writes: ['tool/call', 'tool/result', 'local MES work pool'],
-    async mount(ctx) { await ctx.plugin(ToolMesPull) },
-  },
-  {
-    pkg: '@deepseek-ai/dsh-tool-ragflow-connector', dir: 'tool-ragflow-connector',
-    source: 'packages/interaction/tool-ragflow-connector/src/index.ts',
-    requires: ['ctx.tools', 'ctx.credentials'], writes: ['tool/call', 'tool/result'],
-    async mount(ctx) {
-      // Schema harvesting never executes a tool or resolves a secret.
-      ctx.provide('credentials', { resolve: () => Promise.resolve(undefined) } as unknown as CredentialProvider)
-      await ctx.plugin(ToolRagflowConnector, { enabled: false, baseURL: 'http://localhost:9380', apiKeyEnv: 'RAGFLOW_API_KEY', datasetIds: [], maxChunks: 10, maxPageSize: 50, maxResultBytes: 262144, timeoutMs: 30000 })
-    },
-    note: 'Independent read-only RAGFlow connector; disabled until configured. Retrieval requires an explicit dataset allowlist.',
-  },
   {
     pkg: '@deepseek-ai/dsh-tool-quality-report', dir: 'tool-quality-report', source: 'packages/interaction/tool-quality-report/src/index.ts',
     requires: ['ctx.tools'], writes: ['tool/call', 'tool/result'],

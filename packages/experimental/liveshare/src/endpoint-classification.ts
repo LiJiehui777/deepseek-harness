@@ -37,7 +37,6 @@ export type ReaderEndpointClass = Extract<ViewerEndpointClass, `reader-${string}
  * `reader-*` entries, so the policy whitelist has no second handwritten copy.
  */
 export const VIEWER_ENDPOINT_CLASSES = {
-  'ragflow/listDatasets': 'owner-only',
   'businessWorkflows/conversationWorkflow': 'owner-only',
   'businessWorkflows/selectConversationWorkflow': 'owner-only',
   'businessWorkflows/conversationReviews': 'owner-only',

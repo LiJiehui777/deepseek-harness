@@ -7,15 +7,8 @@ A service can be a core spine service, a swappable capability seam, a bundle/com
 
 ```mermaid
 flowchart LR
-  pkg_tool_postgres_connector["tool-postgres-connector"]
-  svc_postgres["ctx.postgres<br/>Read-only PostgreSQL"]
-  pkg_tool_mes_pull["tool-mes-pull"]
-  svc_mesPull["ctx.mesPull<br/>MES query and work pool"]
   pkg_business_workflow_workbench["business-workflow-workbench"]
   svc_businessWorkflows["ctx.businessWorkflows<br/>Flowable business process execution"]
-  pkg_tool_ragflow_connector["tool-ragflow-connector"]
-  svc_ragflowCatalog["ctx.ragflowCatalog<br/>RAGFlow settings knowledge-base catalog"]
-  pkg_client_ui_settings_connectors["client-ui-settings-connectors"]
   pkg_client_remote_connection["client-remote-connection"]
   svc_remoteConnection["ctx.remoteConnection<br/>Remote browser login"]
   pkg_action_cards["action-cards"]
@@ -544,9 +537,6 @@ flowchart LR
   pkg_text_to_speech --> svc_textToSpeech
   pkg_text_to_speech_deepseek --> svc_textToSpeech
   pkg_token_meter --> svc_tokenMeter
-  pkg_tool_mes_pull --> svc_mesPull
-  pkg_tool_postgres_connector --> svc_postgres
-  pkg_tool_ragflow_connector --> svc_ragflowCatalog
   pkg_tool_subagent --> svc_subagentModelSelection
   pkg_tools --> svc_tools
   pkg_typert_registry --> svc_typert
@@ -637,11 +627,9 @@ flowchart LR
   svc_pluginMarket --> pkg_plugin_market
   svc_pluginRecommendations --> pkg_client_ui_plugin_recommendations
   svc_pluginRegistryProbe --> pkg_client_ui_plugin_manager
-  svc_postgres --> pkg_tool_mes_pull
   svc_profileContext --> pkg_plugin_manager
   svc_ptcRuntime --> pkg_tool_registry_ptc
   svc_ptcRuntime --> pkg_workflow_ptc
-  svc_ragflowCatalog --> pkg_client_ui_settings_connectors
   svc_remoteAccess --> pkg_api_gateway
   svc_remoteAccess --> pkg_api_session_controller
   svc_remoteAccess --> pkg_api_workspace_controller
@@ -754,10 +742,7 @@ flowchart LR
 
 | ctx key | Role | Owner | Implementations | Direct consumers | Companion plugins | Note |
 | --- | --- | --- | --- | --- | --- | --- |
-| `ctx.postgres` | `service` | [`tool-postgres-connector`](../packages/interaction/tool-postgres-connector) | - | [`tool-mes-pull`](../packages/interaction/tool-mes-pull) | - | Manages the configured read-only database connection and query limits used by the tools and MES pull stage. |
-| `ctx.mesPull` | `service` | [`tool-mes-pull`](../packages/interaction/tool-mes-pull) | - | - | - | Runs predefined MES queries through the PostgreSQL connector and stores normalized rows in the local work pool. |
 | `ctx.businessWorkflows` | `core` | [`business-workflow-workbench`](../packages/business-workflow/workbench) | - | - | - | Projects durable engine instances, handles current local-operator tasks, and runs restricted DH analysis for external jobs. |
-| `ctx.ragflowCatalog` | `core` | [`tool-ragflow-connector`](../packages/interaction/tool-ragflow-connector) | - | [`client-ui-settings-connectors`](../packages/client/ui-settings-connectors) | - | Authenticated settings discovery resolves Host credentials and returns API-authorized names; model-facing tools retain their separate configured dataset allowlist. |
 | `ctx.remoteConnection` | `service` | [`client-remote-connection`](../packages/client/remote-connection) | - | - | - | Owns QR invitations, approved pairing requests, Remote browser credentials and the anonymous login document; its Client provides approval controls and an independent Token-link shortcut. |
 | `ctx.actionCards` | `service` | [`action-cards`](../packages/interaction/action-cards) | - | [`creation-recommendations`](../packages/extensions/creation-recommendations), [`client-ui-action-cards`](../packages/client/ui-action-cards) | - | Owns card state, user actions and status notices; card kinds register their actions and handlers. |
 | `ctx.pluginRecommendations` | `service` | [`plugin-recommendations`](../packages/extensions/plugin-recommendations) | - | [`client-ui-plugin-recommendations`](../packages/client/ui-plugin-recommendations) | - | Reads the current catalog text of an official plugin card and enables the plugin through the profile plugin manager after a click. |

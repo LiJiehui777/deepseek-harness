@@ -51,9 +51,6 @@ export { REGION_BEGIN, REGION_END }
  */
 export const SERVICE_PAGE: Record<string, string> = {
   businessWorkflows: 'business-workflow.md',
-  mesPull: 'tools.md',
-  postgres: 'tools.md',
-  ragflowCatalog: 'tools.md',
   headlessStartup: 'boot.md',
   translator: 'translation.md',
   cotTranslation: 'translation.md',
@@ -355,7 +352,6 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ProcessDetail: 'business-workflow.md',
   ProcessId: 'business-workflow.md',
   ProcessSummary: 'business-workflow.md',
-  RagflowDatasetPage: 'tools.md',
   SaveTemplateRequest: 'business-workflow.md',
   SelectConversationWorkflowRequest: 'business-workflow.md',
   StartProcessRequest: 'business-workflow.md',
@@ -1219,15 +1215,6 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
 
 /** Project types deliberately documented outside the subsystems catalog. */
 export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
-  PullHealth: 'packages/interaction/tool-mes-pull/README.md',
-  QueryDefinition: 'packages/interaction/tool-mes-pull/README.md',
-  PullOptions: 'packages/interaction/tool-mes-pull/README.md',
-  PullResult: 'packages/interaction/tool-mes-pull/README.md',
-  PooledItem: 'packages/interaction/tool-mes-pull/README.md',
-  PostgresSchema: 'packages/interaction/tool-postgres-connector/README.md',
-  PostgresTable: 'packages/interaction/tool-postgres-connector/README.md',
-  PostgresTableDetail: 'packages/interaction/tool-postgres-connector/README.md',
-  PostgresQueryResult: 'packages/interaction/tool-postgres-connector/README.md',
   AnyConnectorAccountView: 'generic connector account view is owned by packages/client/ui-connector-account/README.md',
   ConnectorAccountRegistration: 'Plugins page account registration is owned by packages/client/ui-connector-account/README.md',
   ConnectorAccountsView: 'registered account stream item is owned by packages/client/ui-connector-account/README.md',

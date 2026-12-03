@@ -108,34 +108,11 @@ const GROUP_ORDER = [
 
 const SERVICE_ROLES: ServiceRole[] = [
   {
-    key: 'postgres',
-    pkg: 'tool-postgres-connector',
-    title: 'Read-only PostgreSQL',
-    mode: 'service',
-    consumers: ['tool-mes-pull'],
-    note: 'Manages the configured read-only database connection and query limits used by the tools and MES pull stage.',
-  },
-  {
-    key: 'mesPull',
-    pkg: 'tool-mes-pull',
-    title: 'MES query and work pool',
-    mode: 'service',
-    note: 'Runs predefined MES queries through the PostgreSQL connector and stores normalized rows in the local work pool.',
-  },
-  {
     key: 'businessWorkflows',
     pkg: 'business-workflow-workbench',
     title: 'Flowable business process execution',
     mode: 'core',
     note: 'Projects durable engine instances, handles current local-operator tasks, and runs restricted DH analysis for external jobs.',
-  },
-  {
-    key: 'ragflowCatalog',
-    pkg: 'tool-ragflow-connector',
-    title: 'RAGFlow settings knowledge-base catalog',
-    mode: 'core',
-    consumers: ['client-ui-settings-connectors'],
-    note: 'Authenticated settings discovery resolves Host credentials and returns API-authorized names; model-facing tools retain their separate configured dataset allowlist.',
   },
   {
     key: 'remoteConnection',

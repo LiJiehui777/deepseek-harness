@@ -129,9 +129,6 @@
       "path": "../../web/web"
     },
     {
-      "path": "../../interaction/tool-ragflow-connector"
-    },
-    {
       "path": "../../business-workflow/workbench/tsconfig.host.json"
     }
   ]

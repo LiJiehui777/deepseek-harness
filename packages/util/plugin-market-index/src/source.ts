@@ -1,6 +1,6 @@
 /** Address syntax for Git-backed market indexes, shared by the Host and Discover. */
 
-const GIT_ADDRESS = /^git\+(?:https|ssh):\/\//u
+const GIT_ADDRESS = /^git\+(?:https|http|ssh):\/\//u
 const SSH_SHORTHAND = /^git@github\.com:([^\s?#]+)$/iu
 const GITHUB_REPOSITORY = /^\/[\w.-]+\/[\w.-]+\/?$/u
 const SSH_USER = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/u
@@ -24,7 +24,7 @@ export function isGitMarketIndexSourceAddress(input: string): boolean {
   if (GIT_ADDRESS.test(address) || /^ssh:\/\//u.test(address) || SSH_SHORTHAND.test(address)) return true
   if (!URL.canParse(address)) return false
   const url = new URL(address)
-  if (url.protocol !== 'https:' || url.hostname === 'raw.githubusercontent.com') return false
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.hostname === 'raw.githubusercontent.com') return false
   return url.host === 'github.com' ? GITHUB_REPOSITORY.test(url.pathname) : /\.git\/?$/u.test(url.pathname)
 }
 
@@ -35,7 +35,7 @@ export function isGitMarketIndexSourceAddress(input: string): boolean {
  * @throws {Error} for an unsupported remote, option, repository-relative path, or ref.
  */
 export function parseGitMarketIndexSource(input: string): GitMarketIndexSource {
-  if (!GIT_ADDRESS.test(input)) throw new Error('Use a git+https or git+ssh index address')
+  if (!GIT_ADDRESS.test(input)) throw new Error('Use a git+https, git+http or git+ssh index address')
   const remote = new URL(input.slice(4))
   const ssh = remote.protocol === 'ssh:'
   if (remote.href.includes('#') || remote.password !== '' || (ssh ? !SSH_USER.test(remote.username) : remote.username !== '')) {
