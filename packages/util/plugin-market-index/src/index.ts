@@ -168,7 +168,7 @@ function homepageUrl(value: unknown, path: string): string {
 }
 
 function gitUrl(value: unknown, path: string): string {
-  const url = httpUrl(value, path, ['https:'])
+  const url = httpUrl(value, path, ['https:', 'http:'])
   if (url.href !== value) fail(path, 'must be a canonical URL')
   if (!/^(?:\/[^/]+){2,}$/u.test(url.pathname)) fail(path, 'must name a repository with at least two path segments')
   if (/\.(?:tgz|tar\.gz)$/iu.test(url.pathname)) fail(path, 'must name a repository, not a tarball')
@@ -237,7 +237,7 @@ function icon(value: unknown, path: string, indexUrl: URL): string {
     // Unresolvable reference: report the rule instead of the parser message.
     fail(path, 'must be a URL reference')
   }
-  if (resolved.protocol !== 'https:' && (resolved.origin === 'null' || resolved.origin !== indexUrl.origin)) fail(path, 'must resolve to https or the index origin')
+  if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:' && (resolved.origin === 'null' || resolved.origin !== indexUrl.origin)) fail(path, 'must resolve to https, http or the index origin')
   return resolved.href
 }
 

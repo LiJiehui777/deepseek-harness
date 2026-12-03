@@ -1,0 +1,53 @@
+/* 插件广场：部门推荐 + 功能索引 + 卡片网格。 */
+.pmc_page{position:relative;isolation:isolate}
+.pmc_srcWrap{position:relative;flex:none;display:inline-flex}
+.pmc_cog{width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:.5px solid transparent;border-radius:8px;background:transparent;color:var(--dsw-alias-label-caption);font-size:14px;line-height:1;cursor:pointer;opacity:.6}
+.pmc_cog:hover,.pmc_cogOn{opacity:1;background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l2)}
+.pmc_sourcePanel{position:absolute;right:0;top:calc(100% + 8px);z-index:20;width:min(460px,80vw);box-sizing:border-box;padding:12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-base);box-shadow:0 8px 28px rgba(0,0,0,.12)}
+.pmc_sourceHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:13px}
+.pmc_sourceList{display:flex;flex-direction:column;gap:8px;max-height:220px;overflow:auto}
+.pmc_sourceRow{display:flex;align-items:center;gap:10px}
+.pmc_sourceMain{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.pmc_sourceName{font-size:12px;color:var(--dsw-alias-label-primary)}
+.pmc_sourceUrl{font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pmc_sourceErr{font-size:11px;line-height:16px;color:var(--dsw-alias-state-error-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pmc_sourceForm{display:flex;gap:8px;margin-top:10px}
+.pmc_sourceInput{flex:1;width:auto}
+.pmc_sourceHint{margin:8px 0 0;font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption)}
+.pmc_watermark{position:absolute;right:-32px;top:-28px;width:min(58%,640px);aspect-ratio:900/306;background-repeat:no-repeat;background-position:top right;background-size:contain;opacity:.07;pointer-events:none;z-index:-1}
+.pmc_layout{display:flex;gap:20px;align-items:flex-start}
+.pmc_rail{flex:none;width:184px;display:flex;flex-direction:column;gap:2px;padding:10px 8px;border:.5px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}
+.pmc_railTitle{margin:2px 8px 8px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption);font-weight:600;letter-spacing:.02em}
+.pmc_railItem{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:18px;text-align:start;cursor:pointer}
+.pmc_railItem:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.pmc_railItemOn,.pmc_railItemOn:hover{background:var(--dsw-alias-interactive-bg-selected);font-weight:600}
+.pmc_railLabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pmc_count{flex:none;font-size:11px;color:var(--dsw-alias-label-caption);font-variant-numeric:tabular-nums}
+.pmc_railHint{margin:8px;font-size:11px;line-height:17px;color:var(--dsw-alias-label-caption)}
+.pmc_body{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px}
+.pmc_toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pmc_chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;min-width:0}
+.pmc_chip{padding:5px 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.pmc_chip:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.pmc_chipOn{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-state-business-primary);font-weight:600}
+.pmc_search{flex:none;width:220px;box-sizing:border-box;padding:6px 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
+.pmc_grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.pmc_card{display:flex;gap:12px;padding:14px;border:.5px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);min-width:0}
+.pmc_icon{flex:none;width:40px;height:40px;border-radius:10px;object-fit:contain;background:var(--dsw-alias-bg-module-platform)}
+.pmc_iconText{display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:600;color:var(--dsw-alias-label-secondary)}
+.pmc_main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.pmc_titleRow{display:flex;align-items:baseline;gap:8px;min-width:0}
+.pmc_title{font-size:14px;font-weight:600;line-height:20px;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pmc_ver{flex:none;font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption);font-variant-numeric:tabular-nums}
+.pmc_desc{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pmc_foot{display:flex;align-items:center;gap:8px;margin-top:2px}
+.pmc_depts{flex:1;min-width:0;font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pmc_act{flex:none}
+.pmc_btn{padding:4px 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.pmc_btn:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.pmc_btnPrimary{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-state-business-primary);font-weight:600}
+.pmc_btn:disabled{cursor:not-allowed;opacity:.5}
+.pmc_state{font-size:12px;color:var(--dsw-alias-label-caption)}
+.pmc_muted{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+.pmc_error{margin:0 0 10px;font-size:13px;line-height:20px;color:var(--dsw-alias-state-error-primary)}
+@media (max-width:900px){.pmc_layout{flex-direction:column}.pmc_rail{width:100%;flex-direction:row;flex-wrap:wrap;align-items:center}.pmc_railTitle{width:100%;margin:0 4px 4px}.pmc_railItem{width:auto}}
