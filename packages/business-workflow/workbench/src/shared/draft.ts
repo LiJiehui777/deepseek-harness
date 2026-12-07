@@ -32,6 +32,21 @@ export function copyDraft(draft: WorkflowDraft): WorkflowDraft {
   return { ...draft, inputs: draft.inputs.map(field => ({ ...field })), nodes: draft.nodes.map(node => ({ ...node })) }
 }
 
+/** Find the possible upstream nodes without depending on the editor's layout order. */
+export function upstreamNodeIds(draft: { nodes: readonly DraftNode[] }, id: string): Set<string> {
+  const seen = new Set([id])
+  const visit = (target: string): void => {
+    for (const node of draft.nodes) {
+      if (seen.has(node.id) || (node.next !== target && (node.kind !== 'condition' || node.otherwise !== target))) continue
+      seen.add(node.id)
+      visit(node.id)
+    }
+  }
+  visit(id)
+  seen.delete(id)
+  return seen
+}
+
 /** Check graph structure and upstream bindings without claiming business authorization. */
 export function validateDraft(draft: WorkflowDraft): DraftIssue[] {
   const issues: DraftIssue[] = []
@@ -41,24 +56,16 @@ export function validateDraft(draft: WorkflowDraft): DraftIssue[] {
   if (starts.length !== 1) add('start')
   if (!draft.nodes.some(node => node.kind === 'end')) add('end')
   if (!draft.name.trim()) add('required')
-  const ancestors = (id: string, seen = new Set<string>()): Set<string> => {
-    for (const candidate of draft.nodes) {
-      if ((candidate.next === id || (candidate.kind === 'condition' && candidate.otherwise === id)) && !seen.has(candidate.id)) {
-        seen.add(candidate.id)
-        ancestors(candidate.id, seen)
-      }
-    }
-    return seen
-  }
   for (const node of draft.nodes) {
     if (!node.name.trim() || (node.kind === 'agent' && !node.instruction.trim())
       || (node.kind === 'human' && !node.role.trim())
       || (node.kind === 'condition' && !node.instruction.trim())) add('required', node.id)
     if (node.kind === 'action' && (!workflowActionId.test(node.action) || !validActionParams(node.paramsJson))) add('actionParams', node.id)
+    if (!validNodeDataConfig(node)) add('dataConfig', node.id)
     const targets = node.kind === 'end' ? [] : [node.next, ...(node.kind === 'condition' ? [node.otherwise] : [])]
     if (targets.some(target => !nodes.has(target))) add('target', node.id)
     if (node.kind === 'end' && (node.next || node.otherwise)) add('target', node.id)
-    if (node.source && (!nodes.has(node.source) || !ancestors(node.id).has(node.source)
+    if (node.source && (!nodes.has(node.source) || !upstreamNodeIds(draft, node.id).has(node.source)
       || node.source === node.id || !node.field.trim())) add('source', node.id)
   }
   const visited = new Set<string>(), active = new Set<string>()
@@ -132,6 +139,29 @@ export function advancePreview(run: PreviewRun, decision: PreviewDecision): Prev
     status: target.kind === 'human' ? 'human' : target.kind === 'wait' ? 'event' : 'ready' }
 }
 
+const dataFields = [
+  ['bindingsJson', 'action'], ['outputSchemaJson', 'agent'], ['outputMappingJson', 'end'],
+] as const
+type NodeDataConfig = Pick<DraftNode, (typeof dataFields)[number][0]>
+
+function readNodeData(value: Record<string, unknown>): NodeDataConfig {
+  const result: NodeDataConfig = {}
+  for (const [field, kind] of dataFields) {
+    const text = value[field]
+    if (text === undefined) continue
+    if (typeof text !== 'string' || !validActionParams(text) || (text.trim() && value.kind !== kind)) {
+      throw new Error('WORKFLOW_NODE_DATA_INVALID')
+    }
+    if (text.trim()) result[field] = text
+  }
+  return result
+}
+
+/** Check that a node's optional data configuration can be saved as bounded JSON. */
+export function validNodeDataConfig(node: DraftNode): boolean {
+  return dataFields.every(([field, kind]) => validActionParams(node[field]) && (node.kind === kind || !node[field]?.trim()))
+}
+
 /** Parse the versioned draft interchange format; imported graphs remain editable even with semantic issues. */
 export function parseDraft(text: string): WorkflowDraft {
   if (text.length > 131072) throw new Error('draft-size')
@@ -155,7 +185,7 @@ export function parseDraft(text: string): WorkflowDraft {
     if (value.paramsJson !== undefined && (typeof value.paramsJson !== 'string' || !validActionParams(value.paramsJson))) {
       throw new Error('WORKFLOW_ACTION_PARAMS_INVALID')
     }
-    return { id: value.id, kind: value.kind as NodeKind, action: value.action,
+    return { id: value.id, kind: value.kind as NodeKind, action: value.action, ...readNodeData(value),
       ...(typeof value.paramsJson === 'string' && value.paramsJson.trim() ? { paramsJson: value.paramsJson } : {}),
       operator: (value.operator ?? 'eq') as DraftNode['operator'], expected: (value.expected ?? 'true'),
       name: value.name as string, instruction: value.instruction as string, source: value.source as string,
@@ -189,6 +219,7 @@ export function validActionParams(text: string | undefined): boolean {
 /** Serialize only draft configuration, excluding preview records, accounts, and credentials. */
 export function serializeDraft(draft: WorkflowDraft): string {
   if (draft.nodes.some(node => !validActionParams(node.paramsJson))) throw new Error('WORKFLOW_ACTION_PARAMS_INVALID')
+  if (draft.nodes.some(node => !validNodeDataConfig(node))) throw new Error('WORKFLOW_NODE_DATA_INVALID')
   return JSON.stringify({ version: 1, draft }, null, 2)
 }
 

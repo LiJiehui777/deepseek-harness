@@ -25,6 +25,8 @@ kind: "package-library"
 
 工作台打开 `workflowRuntimeDomain` 后构造 `SqliteWorkflowRuntime`。运行时管理检查点，每个调用方提供可重放的节点实现。 入口见[源码](src/index.ts)。
 
+父流程在启动子实例前保存固定编号和调用关系，等待期间释放并发名额。Host 重启后沿用这两个实例，并由子流程的结果驱动父流程推进。终止父流程会级联终止尚未完成的子实例。
+
 <a id="model-experience"></a>
 ## 模型体验
 
@@ -38,7 +40,7 @@ kind: "package-library"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- 每个数据库由单个 Host 持有，一个实例沿一个当前节点推进。并发分支、失败策略和外部写操作需要额外执行契约。
+- 每个数据库由单个 Host 持有，一个实例沿一个当前节点推进。一个实例的分支仍由单个调度指针推进。
 
 <a id="dev-note"></a>
 ### 开发备注

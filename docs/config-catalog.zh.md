@@ -518,7 +518,7 @@ export type Config = LocalConfig
 ## `@deepseek-ai/dsh-business-workflow-workbench`
 
 - `inject`: `credentials` · `typert` · `agents` · `agentDefaultModel` · `sessions` · `tools` · `storageDomain` · `systemPrompt`
-- `source`: [`packages/business-workflow/workbench/src/index.ts:49`](../packages/business-workflow/workbench/src/index.ts)
+- `source`: [`packages/business-workflow/workbench/src/index.ts:52`](../packages/business-workflow/workbench/src/index.ts)
 
 ```ts config-catalog
 /** Execution profile, tenant isolation, and worker deadlines. */
@@ -527,6 +527,10 @@ export interface Config {
   engine?: 'flowable' | 'typescript'
   /** Concurrent step limit when engine is typescript. Defaults to eight. */
   maxConcurrentSteps?: number
+  /** Maximum number of workflow publications exposed as individually named Agent tools. */
+  maxDirectTools?: number
+  /** Maximum nesting depth below a top-level TypeScript run. */
+  maxSubworkflowDepth?: number
   /** Require a human node on every path before native write actions. Defaults to true. */
   requireHumanBeforeWrite?: boolean
   /** MCP action IDs explicitly trusted as read-only when the server also supplies readOnlyHint. */

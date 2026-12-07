@@ -1,0 +1,57 @@
+.panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.panel h2, .panel h3, .controls p {
+  margin: 0;
+}
+
+.card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 12px;
+}
+
+.controls {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row, .options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.mode, .toggle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mode select {
+  min-height: 34px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: inherit;
+  font: inherit;
+}
+
+.controls code {
+  font-size: 0.875em;
+}
+
+.controls p { min-height: 0; }

@@ -7,10 +7,11 @@ import { Button, Input, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client
 import type { InjectFace, PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EngineFace } from './engine-controller.ts'
 import { EnginePanel } from './EnginePanel.tsx'
+import { WorkflowSubPluginControls } from './SubPluginPanel.tsx'
 import { NodeInspector } from './NodeInspector.tsx'
 import { actionLabel } from './locales.ts'
 import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflow-core'
-import { NODE_KINDS, draftNode, parseDraft, serializeDraft, validActionParams } from '../shared/draft.ts'
+import { NODE_KINDS, draftNode, parseDraft, serializeDraft, validActionParams, validNodeDataConfig } from '../shared/draft.ts'
 import type { createWorkbenchStore } from './store.ts'
 import type { NodeKind, PreviewRun, WorkflowDraft } from '../shared/types.ts'
 import css from './Workbench.module.css'
@@ -117,7 +118,8 @@ export function WorkbenchPage(props: Props) {
   const draft = state.drafts.find(item => item.id === state.selectedId)
   if (!draft) throw new Error('workflow-draft-missing')
   const saved = engine.templates.find(item => item.id === draft.id)
-  const draftJson = draft.nodes.every(node => validActionParams(node.paramsJson)) ? serializeDraft(draft) : null
+  const validData = draft.nodes.every(node => validActionParams(node.paramsJson) && validNodeDataConfig(node))
+  const draftJson = validData ? serializeDraft(draft) : null
   const savedCurrent = saved?.revision === state.revision && saved.draftJson === draftJson
   const node = draftNode(draft, state.selectedNode)
   const run = state.runs.find(item => item.id === state.selectedRun)
@@ -148,16 +150,19 @@ export function WorkbenchPage(props: Props) {
     </nav>
     {state.notice && <p role="status" className={css.feedback}>{t(state.notice)}</p>}
     {engine.error && state.view !== 'instances' && state.view !== 'inbox' && <p role="alert" className={css.feedback}>{t('engineError')} · {stepErrorText(t, engine.error) ?? engine.error}</p>}
-    {state.view === 'flows' && <><h2>{t('serverFlows')}</h2><p>{t('agentUsage')}</p><div className={css.flowGrid}>
+    {state.view === 'flows' && <><h2>{t('serverFlows')}</h2><p>{t(engine.subPlugins.some(item => item.enabled
+      && item.exposure !== 'exclusive-session') ? 'agentCollaborationUsage' : 'agentUsage')}</p><div className={css.flowGrid}>
       {engine.templates.length === 0 && <p>{t('noSavedFlows')}</p>}
       {engine.templates.map((item) => {
         const value = parseDraft(item.draftJson)
+        const subPlugin = engine.subPlugins.find(entry => entry.workflowId === item.id)
         return <article key={item.id} className={css.flowCard} data-saved-workflow={item.id}>
           <Tag tone={item.published ? 'success' : 'warning'}>{item.published ? t('published', { version: item.published.version }) : t('savedDraft')}</Tag>
           <h2>{value.name}</h2><p>{value.description}</p><div className={css.actions}>
             <Button variant="outline" disabled={engine.busy} onClick={() => { actions.openSaved(item) }}>{t('edit')}</Button>
             {item.published && <Button variant="outline" disabled={engine.busy} onClick={() => { void props.unpublishTemplate(item.id, item.revision) }}>{t('unpublish')}</Button>}
           </div>
+          {subPlugin && <WorkflowSubPluginControls view={subPlugin} t={t} disabled={engine.busy} configure={props.configureSubPlugin} />}
         </article>
       })}
     </div><h2>{t('sampleFlows')}</h2></>}
@@ -212,6 +217,7 @@ export function WorkbenchPage(props: Props) {
         </aside>
         <Graph draft={draft} selected={node.id} choose={actions.selectNode} t={t} actions={engine.actions} />
         <NodeInspector key={node.id} className={css.properties} node={node} nodes={draft.nodes} actionCatalog={engine.actions}
+          nativeDataConfig={engine.health?.engine === 'typescript'}
           step={draft.nodes.findIndex(item => item.id === node.id) + 1} t={t} onChange={actions.editNode} onDelete={actions.remove} />
       </div>
       <details className={clsx(css.feedback, css.configuration)}><summary>{t('developerDebug')}</summary>

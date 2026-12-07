@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import type { ConfigureWorkflowSubPluginRequest, WorkflowSubPluginView } from '../shared/runtime.ts'
 import type { EngineHealth, ProcessDetail, ProcessId, ProcessSummary, RetryWorkflowStepOptions, StartProcessRequest, WorkItemId, WorkflowTemplate, SaveTemplateRequest, StartPublishedRequest } from '../shared/runtime.ts'
 
 /** Browser projection of engine reads and one pending operator operation. */
@@ -11,6 +12,7 @@ export interface EngineState {
   health: EngineHealth | null
   templates: WorkflowTemplate[]
   actions: WorkflowActionDescriptor[]
+  subPlugins: WorkflowSubPluginView[]
   runs: ProcessSummary[]
   detail: ProcessDetail | null
   busy: boolean
@@ -23,6 +25,7 @@ export interface EngineFace {
   publishTemplate: (id: string, revision: number) => Promise<WorkflowTemplate | undefined>
   unpublishTemplate: (id: string, revision: number) => Promise<WorkflowTemplate | undefined>
   refreshEngine: () => void
+  configureSubPlugin: (request: ConfigureWorkflowSubPluginRequest) => void
   startPublishedProcess: (request: StartPublishedRequest) => void
   startProcess: (request: StartProcessRequest) => void
   openProcess: (id: ProcessId) => void
@@ -39,7 +42,7 @@ const unwrap = <T>(result: RemoteResult<T>): T => {
 
 /** Keeps accepted engine data in one store and drains reads before disposal. */
 export class EngineController {
-  private readonly store = createSnapshotStore<EngineState>({ health: null, templates: [], actions: [], runs: [], detail: null, busy: false, error: '' })
+  private readonly store = createSnapshotStore<EngineState>({ health: null, templates: [], actions: [], subPlugins: [], runs: [], detail: null, busy: false, error: '' })
   private closed = false
   private pending: Promise<void> | undefined
   private mutation: Promise<void> | undefined
@@ -55,6 +58,7 @@ export class EngineController {
       saveTemplate: request => this.editCatalog(() => this.api.saveTemplate(request)),
       publishTemplate: (id, revision) => this.editCatalog(() => this.api.publishTemplate(id, revision)),
       unpublishTemplate: (id, revision) => this.editCatalog(() => this.api.unpublishTemplate(id, revision)),
+      configureSubPlugin: (request) => { void this.editCatalog(() => this.api.configureSubPlugin(request)) },
       refreshEngine: () => { void this.load() },
       startPublishedProcess: (request) => { this.perform(() => this.api.startPublished(request)) },
       startProcess: (request) => { this.perform(() => this.api.start(request)) },
@@ -82,9 +86,10 @@ export class EngineController {
   }
 
   private async read(): Promise<void> {
-    const [templates, actions] = await Promise.all([this.api.templates(), this.api.actions()])
+    const [templates, actions, subPlugins] = await Promise.all([this.api.templates(), this.api.actions(), this.api.subPlugins()])
     if (!this.isClosed()) this.store.update((state) => {
       state.templates = unwrap(templates)
+      state.subPlugins = unwrap(subPlugins)
       state.actions = unwrap(actions).map(({ inputSchemaJson, outputSchemaJson, ...action }) => ({
         ...action, inputSchema: JSON.parse(inputSchemaJson) as Record<string, unknown>,
         outputSchema: JSON.parse(outputSchemaJson) as Record<string, unknown>,
@@ -104,9 +109,9 @@ export class EngineController {
     })
   }
 
-  private async editCatalog(operation: () => Promise<RemoteResult<WorkflowTemplate>>): Promise<WorkflowTemplate | undefined> {
+  private async editCatalog<T>(operation: () => Promise<RemoteResult<T>>): Promise<T | undefined> {
     if (this.isClosed() || this.mutation) return undefined
-    let record: WorkflowTemplate | undefined
+    let record: T | undefined
     this.store.update((state) => { state.busy = true; state.error = '' })
     this.mutation = (async () => {
       await this.pending

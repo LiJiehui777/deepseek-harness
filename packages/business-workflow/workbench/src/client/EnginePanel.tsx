@@ -36,6 +36,8 @@ export function EnginePanel(props: Props) {
         <header className={css.sectionHeader}><h3>{run.name}</h3><Tag>{t(blocked ? 'progressPhase.blocked' : `process.${run.status}`)}</Tag></header>
         <p className={css.caption}>{t('engineInstanceId')} · {run.id}</p>
         <p>{t('localOperator')}</p>{run.ownerSessionId && <p className={css.caption}>{t('fromConversation')} · {run.ownerSessionId}</p>}
+        {run.childRunId && <Button variant="outline" size="sm" disabled={state.busy}
+          onClick={() => { if (run.childRunId) props.openProcess(run.childRunId) }}>{t('subWorkflowRun')}</Button>}
         {(props.inbox ? run.items.filter(item => item.kind === 'human') : run.items).map(item => <div key={item.id} className={css.feedback}>
           <strong>{item.name}</strong><p>{t(`work.${item.status}`)}</p>
           {item.error && <p>{stepErrorText(t, item.error) ?? item.error}</p>}

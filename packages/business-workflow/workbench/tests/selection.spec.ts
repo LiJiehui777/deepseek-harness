@@ -22,6 +22,7 @@ it('narrows model tools, denies a hidden body at dispatch, and removes the polic
   ctx.provide('agents', { list: () => [agent] } as never)
   let calls = 0
   let bound = true
+  let collaborative = false
   try {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -31,7 +32,7 @@ it('narrows model tools, denies a hidden body at dispatch, and removes the polic
       Object.assign(agent, { ctx: createScope(scope, agent).ctx })
     } })
     const unavailable = () => Promise.reject(new Error('No workflow operation expected'))
-    registerWorkflowTools(ctx, { templates: unavailable, selection: () => null,
+    registerWorkflowTools(ctx, { publications: () => [], selection: () => null,
       start: unavailable, detail: unavailable, cancel: unavailable })
     ctx.tools.register({ name: 'outside_probe', description: 'Test-only unrelated capability', parameters: { type: 'object', properties: {} },
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value as string }] },
@@ -39,7 +40,8 @@ it('narrows model tools, denies a hidden body at dispatch, and removes the polic
     })
     let refresh: (agent: Agent) => void = () => { throw new Error('workflow policy not loaded') }
     const fiber = ctx.plugin({ name: 'workflow-binding-policy-test', inject: ['tools', 'systemPrompt', 'agents'], apply(scope: Context) {
-      refresh = installSelectionPolicy(scope, owner => bound && owner === agent.id ? { id: 'published', version: 1, name: 'Review' } : null)
+      refresh = installSelectionPolicy(scope, owner => bound && owner === agent.id ? { id: 'published', version: 1, name: 'Review' } : null,
+        () => collaborative)
     } })
     await fiber.await()
     const assembly = await ctx.systemPrompt.assemble({ scope: agent })
@@ -69,6 +71,11 @@ it('narrows model tools, denies a hidden body at dispatch, and removes the polic
       arguments: { workflowId: 'published', version: 1, inputs: {} } })
     expect(denied.isError).toBe(true)
     expect(JSON.stringify(denied)).toContain('WORKFLOW_SELECTION_REQUIRED')
+    collaborative = true
+    refresh(agent)
+    const collaboration = (await ctx.systemPrompt.assemble({ scope: agent })).tools
+    expect(collaboration.some(tool => tool.name === 'outside_probe')).toBe(true)
+    expect(collaboration.some(tool => tool.name === 'business_workflow_start')).toBe(true)
     await fiber.dispose()
     expect((await ctx.systemPrompt.assemble({ scope: agent })).tools.some(tool => tool.name === 'outside_probe')).toBe(true)
     expect((await executeOne(ctx, { ...request, callId: brandString<ToolCallId>('restored') })).isError).toBe(false)

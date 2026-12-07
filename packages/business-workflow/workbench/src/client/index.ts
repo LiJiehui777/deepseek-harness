@@ -15,6 +15,7 @@ import { WorkflowChooser } from './WorkflowChooser.tsx'
 import { ConversationChoiceController } from './conversation-controller.ts'
 import { EngineController } from './engine-controller.ts'
 import { ReviewController } from './review-controller.ts'
+import { WorkflowSubPluginsPanel } from './SubPluginPanel.tsx'
 import { ConversationReviews } from './ConversationReviews.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -51,6 +52,10 @@ export function apply(ctx: Context): void {
       },
     }),
   }, WorkbenchPage))
+  ctx.slots.inject('plugins.item', () => ctx.slots.register({
+    name: 'plugins.item', id: 'workflow-subplugins', order: 45, locale: NS,
+    label: () => t('subPluginTitle'), inject: () => face,
+  }, WorkflowSubPluginsPanel))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist', id: panel, order: 10, locale: NS, label: () => t('panel'),
   }, WorkflowIcon))

@@ -25,6 +25,8 @@ The workbench owns authorization and injects the step implementation. On reopen,
 
 The workbench opens `workflowRuntimeDomain` and constructs `SqliteWorkflowRuntime`. The runtime owns checkpoints. The caller supplies replayable step implementations. See the [source entry](src/index.ts).
 
+A parent records a child id before starting it and frees its slot while waiting. After a restart, the scheduler reconciles both checkpoints and advances the parent from the child outcome. Cancellation cascades from a parent to an unfinished child.
+
 <a id="model-experience"></a>
 ## Model Experience
 
@@ -38,7 +40,7 @@ The scheduler operates outside model requests. The workbench controls which work
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- The runtime targets one Host per database and runs one cursor per instance. Fan-out, retry policies for failed steps and external write actions require additional execution contracts.
+- The runtime targets one Host per database and runs one cursor per instance. Branching advances the same scheduler cursor within each instance.
 
 <a id="dev-note"></a>
 ### Dev Note

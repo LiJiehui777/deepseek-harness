@@ -8,14 +8,14 @@ import { RetryStepControl } from './RetryStepControl.tsx'
 import { stepErrorText } from './locales.ts'
 import css from './ConversationReviews.module.css'
 
-type Props = PropsLocale<'business-workflow'> & Pick<ReviewFace, 'closeProgress' | 'refreshReviews' | 'openReview' | 'retryProgress'>
+type Props = PropsLocale<'business-workflow'> & Pick<ReviewFace, 'closeProgress' | 'refreshReviews' | 'openReview' | 'openProgress' | 'retryProgress'>
   & Pick<ReviewState, 'progress'> & { busy: boolean }
 
 /** Inspect completed and current steps without predicting condition branches or submitting decisions.
  * @param props - Selected run, retained engine evidence, and explicit inspection controls.
  * @returns an engine-backed progress dialog, or nothing when closed.
  */
-export function ConversationProgress({ progress, busy, t, closeProgress, refreshReviews, openReview, retryProgress }: Props) {
+export function ConversationProgress({ progress, busy, t, closeProgress, refreshReviews, openReview, openProgress, retryProgress }: Props) {
   const run = progress?.detail
   const blocked = run?.items.some(item => item.status === 'failed' || item.status === 'unavailable')
   const draft = run ? parseDraft(run.draftJson) : null
@@ -44,6 +44,8 @@ export function ConversationProgress({ progress, busy, t, closeProgress, refresh
               onClick={() => { openReview({ processId: run.id, taskId: item.id, name: item.name }) }}>{t('reviewOpen')}</Button>}
           </li>)}
         </ol>
+        {run.childRunId && <Button variant="outline" size="sm" disabled={busy}
+          onClick={() => { if (run.childRunId) openProgress(run.childRunId) }}>{t('subWorkflowRun')}</Button>}
         <details className={css.evidence}><summary>{t('progressRunInfo')}</summary>
           <dl className={css.runInfo}><dt>{t('engineInstanceId')}</dt><dd>{run.id}</dd>
             <dt>{t('progressVersion')}</dt><dd>{run.workflowVersion || t('draft')}</dd>

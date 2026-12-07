@@ -24,6 +24,9 @@
       "path": "../../client/ui-layout"
     },
     {
+      "path": "../../client/ui-plugin-manager/tsconfig.client.json"
+    },
+    {
       "path": "../../client/ui-primitives"
     },
     {

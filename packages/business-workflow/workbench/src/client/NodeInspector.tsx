@@ -6,7 +6,7 @@ import { Button, Input, IconSettingsOutlineRegular, IconThinkOutlineRegular, Ico
   IconChevronDownOutlineRegular, IconLinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflow-core'
-import { validActionParams } from '../shared/draft.ts'
+import { upstreamNodeIds, validActionParams } from '../shared/draft.ts'
 import { actionLabel, stepErrorText } from './locales.ts'
 import type { DraftNode, NodeKind } from '../shared/types.ts'
 import type { WorkbenchKey } from './locales.ts'
@@ -16,6 +16,7 @@ type Props = {
   node: DraftNode
   nodes: readonly DraftNode[]
   actionCatalog: readonly WorkflowActionDescriptor[]
+  nativeDataConfig: boolean
   step: number
   t: Translate<WorkbenchKey>
   className?: string | undefined
@@ -59,11 +60,46 @@ function SchemaFields({ label, schema }: { label: string; schema: Record<string,
     : <code>{String(schema.type)}</code>}</details>
 }
 
+function DataConfig({ node, nodes, t, onChange, nativeDataConfig }: Pick<Props, 'node' | 'nodes' | 't' | 'onChange' | 'nativeDataConfig'>) {
+  const config = node.kind === 'action' ? {
+    field: 'bindingsJson', label: t('dataBindings'), hint: 'dataBindingsHint',
+  } as const : node.kind === 'agent' ? {
+    field: 'outputSchemaJson', label: t('dataOutputSchema'), hint: 'dataOutputSchemaHint',
+  } as const : node.kind === 'end' ? {
+    field: 'outputMappingJson', label: t('dataOutputMapping'), hint: 'dataOutputMappingHint',
+  } as const : undefined
+  if (!config || (!nativeDataConfig && !node[config.field]?.trim())) return null
+  const { field, label, hint } = config
+  const valid = validActionParams(node[field])
+  const upstream = upstreamNodeIds({ nodes }, node.id)
+  const sources = nodes.filter(item => upstream.has(item.id))
+  const lastSource = sources.at(-1)
+  const inputExample = '{{inputs.orderId}}'
+  const upstreamExample = lastSource && '{{nodes.' + lastSource.id + '.result}}'
+  return <details className={clsx(css.section, css.dataConfig)} open={node[field]?.trim() ? true : undefined}>
+    <summary>{t('dataConfig')}</summary>
+    <label className={css.field}><span>{label}</span>
+      <textarea className={clsx(css.control, css.code)} rows={5} value={node[field] ?? ''} spellCheck={false}
+        aria-invalid={!valid} onChange={(event) => { onChange({ [field]: event.target.value }) }} />
+    </label>
+    <p className={css.hint}>{t(valid ? hint : 'issue.dataConfig')}</p>
+    {field !== 'outputSchemaJson' && <>
+      <p className={css.hint}><code>{inputExample}</code>{upstreamExample && <>
+        {' · '}<code>{upstreamExample}</code>
+      </>}</p>
+      {sources.length > 0 && <details className={css.hint}>
+        <summary>{t('dataUpstream')}</summary>
+        <ul>{sources.map(item => <li key={item.id}>{item.name}{' · '}<code>{item.id}</code></li>)}</ul>
+      </details>}
+    </>}
+  </details>
+}
+
 /** Edit the selected node without publishing or changing accepted instances.
  * @param props - node snapshot, localized labels, and draft-edit callbacks.
  * @returns grouped fields with a deletion control visible independently of body scrolling.
  */
-export function NodeInspector({ node, nodes, actionCatalog, step, t, className, onChange, onDelete }: Props) {
+export function NodeInspector({ node, nodes, actionCatalog, step, t, className, nativeDataConfig, onChange, onDelete }: Props) {
   const protectedNode = node.kind === 'start' || node.kind === 'end'
   const targets = nodes.filter(item => item.id !== node.id)
   const targetOptions = <><option value="">{t('none')}</option>
@@ -87,7 +123,7 @@ export function NodeInspector({ node, nodes, actionCatalog, step, t, className, 
         <section className={css.section} aria-label={t('inspectorTask')}>
           <h4>{t('inspectorTask')}</h4>
           {node.kind === 'action' && <>
-            <Select label={t('action')} value={node.action} onChange={(action) => { onChange({ action, paramsJson: '' }) }}>
+            <Select label={t('action')} value={node.action} onChange={(action) => { onChange({ action, paramsJson: '', bindingsJson: '' }) }}>
               {!selectedAction && <option value={node.action}>{actionLabel(t, node.action)}</option>}
               {categories.map((category) => {
                 const group = actionCatalog.filter(action => action.category === category)
@@ -130,6 +166,7 @@ export function NodeInspector({ node, nodes, actionCatalog, step, t, className, 
           value={node.field} onChange={(event) => { onChange({ field: event.target.value }) }} /></label>
         <p className={css.hint}>{t(node.source ? 'inspectorUpstreamHint' : 'inspectorStartupHint')}</p>
       </section>}
+      <DataConfig node={node} nodes={nodes} t={t} nativeDataConfig={nativeDataConfig} onChange={onChange} />
       {node.kind === 'condition' && <section className={css.section} aria-label={t('inspectorCondition')}>
         <h4><IconBranchOutlineRegular />{t('inspectorCondition')}</h4>
         <div className={css.rule}>

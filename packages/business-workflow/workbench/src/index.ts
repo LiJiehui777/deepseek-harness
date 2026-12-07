@@ -5,8 +5,9 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { isNativeRun, nodeInput, SqliteWorkflowRuntime, workflowRuntimeDomain } from '@deepseek-ai/dsh-business-workflow-runtime-sqlite'
-import { workflowGraphSchema, type WorkflowGraphV2 } from '@deepseek-ai/dsh-business-workflow-core'
+import { subworkflowActionPrefix, type ExecutableWorkflowNode, type WorkflowGraphV2 } from '@deepseek-ai/dsh-business-workflow-core'
 import { assertWorkflowDataFields } from './shared/action-params.ts'
+import { pinSubworkflows, publishedGraph } from './host/subworkflow-plan.ts'
 import { compileTypescript } from './host/typescript-graph.ts'
 import { nativeDetail, nativeSummary } from './host/typescript-process.ts'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -21,18 +22,21 @@ import { requireLocalConversation } from './host/access.ts'
 import { installSelectionPolicy } from './host/selection.ts'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
 import { catalogSpec, validateInputs } from './host/catalog.ts'
-import { registerWorkflowTools } from './host/tools.ts'
+import { type PublishedWorkflow, subPluginSpec, WorkflowSubPluginHost } from './host/subplugin-host.ts'
+import type { ConfigureWorkflowSubPluginRequest, WorkflowSubPluginView } from './shared/runtime.ts'
+import { registerDirectWorkflowTool, registerWorkflowTools, workflowInputsSchema } from './host/tools.ts'
 import { parseDraft, serializeDraft } from './shared/draft.ts'
 import type { WorkflowDraft } from './shared/types.ts'
 import type { EngineHealth, EngineWorkItem, ProcessDetail, ProcessId, ProcessSummary, StartProcessRequest, WorkItemId, WorkflowTemplate, WorkflowPublication, SaveTemplateRequest, StartPublishedRequest, WorkflowChoice, ConversationWorkflowState, SelectConversationWorkflowRequest } from './shared/runtime.ts'
 import { activityId, compileBpmn, processKey, resultKey } from './host/compiler.ts'
 import { FlowableClient, FlowableError, object, string } from './host/flowable.ts'
 import { runAnalysis } from './host/agent.ts'
-import { WorkflowActionRegistry } from './host/action-registry.ts'
+import { WorkflowActionRegistry, type WorkflowActionExecution } from './host/action-registry.ts'
 import { bridgeMcpActions } from './host/mcp-actions.ts'
 import { registerWecomActions } from './host/wecom.ts'
+import { testWorkflowNode } from './host/test-node.ts'
 import { registerBuiltinActions } from './host/builtin-actions.ts'
-import type { RetryWorkflowStepOptions, WorkflowActionView } from './shared/runtime.ts'
+import type { RetryWorkflowStepOptions, TestWorkflowNodeRequest, TestWorkflowNodeResult, WorkflowActionView } from './shared/runtime.ts'
 import type { ConversationReviews, ConversationReviewDetail } from './shared/runtime.ts'
 import { ConversationRuns, conversationRunSpec } from './host/conversation-run.ts'
 
@@ -51,6 +55,10 @@ export interface Config {
   engine?: 'flowable' | 'typescript'
   /** Concurrent step limit when engine is typescript. Defaults to eight. */
   maxConcurrentSteps?: number
+  /** Maximum number of workflow publications exposed as individually named Agent tools. */
+  maxDirectTools?: number
+  /** Maximum nesting depth below a top-level TypeScript run. */
+  maxSubworkflowDepth?: number
   /** Require a human node on every path before native write actions. Defaults to true. */
   requireHumanBeforeWrite?: boolean
   /** MCP action IDs explicitly trusted as read-only when the server also supplies readOnlyHint. */
@@ -84,6 +92,8 @@ export class BusinessWorkflows extends TypertRemoteService {
   static Config: z<Config> = z.object({
     engine: z.union(['flowable', 'typescript'] as const).default('flowable'),
     maxConcurrentSteps: z.natural().min(1).max(32),
+    maxDirectTools: z.natural().min(0).max(32).default(8),
+    maxSubworkflowDepth: z.natural().min(1).max(12).default(3),
     requireHumanBeforeWrite: z.boolean().default(true),
     mcpReadOnlyActions: z.array(z.string()).default([]),
     baseUrl: z.string().default(''), username: z.string().default(''), passwordEnv: z.string().default(''), tenantId: z.string().required(),
@@ -95,10 +105,12 @@ export class BusinessWorkflows extends TypertRemoteService {
   private readonly actionRegistry: WorkflowActionRegistry
   private readonly flowable?: FlowableClient
   private native?: SqliteWorkflowRuntime
+  private subPluginHost?: WorkflowSubPluginHost
   private readonly workerId = `dh-${randomUUID()}`
   private domain: Domain<typeof catalogSpec> | undefined
   private catalogTail: Promise<unknown> = Promise.resolve()
   private worker: Promise<void> | undefined
+  private readonly nodeTests = new Set<Promise<TestWorkflowNodeResult>>()
   private readonly starts = new Map<string, Promise<ProcessDetail>>()
   private readonly reviews = new Set<ProcessId>()
   private conversationRuns: ConversationRuns | undefined
@@ -130,16 +142,29 @@ export class BusinessWorkflows extends TypertRemoteService {
       for (const run of this.active.values()) run.controller.abort()
       try {
         await this.worker
+        await Promise.allSettled(this.nodeTests)
         await this.conversationRuns?.dispose()
         await this.catalogTail
       } finally {
-        await Promise.all([this.native?.close(), this.domain?.close()])
+        await Promise.all([this.native?.close(), this.subPluginHost?.close(), this.domain?.close()])
       }
     }, 'business-workflow: worker lifetime')
   }
 
   async [Service.init](): Promise<void> {
     this.domain = await this.ctx.storageDomain.open(catalogSpec)
+    this.subPluginHost = new WorkflowSubPluginHost(this.ctx, await this.ctx.storageDomain.open(subPluginSpec), {
+      tenantId: this.config.tenantId, maxDirectTools: this.config.maxDirectTools ?? 8,
+      templates: () => this.listTemplates(),
+      nativeAvailable: () => this.native?.healthy === true,
+      mount: (scope, definition, direct) => {
+        if (direct) {
+          registerDirectWorkflowTool(scope, definition, (request, owner, signal) => this.startInConversation(request, owner, signal, true))
+        }
+        if (definition.settings.allowSubworkflow) this.mountSubworkflow(scope, definition)
+      },
+      onReconcile: () => { for (const agent of this.ctx.agents.list()) this.refreshSelection?.(agent) },
+    })
     if (this.config.engine === 'typescript') {
       this.native = new SqliteWorkflowRuntime(await this.ctx.storageDomain.open(workflowRuntimeDomain), {
         tenantId: this.config.tenantId, maxConcurrentSteps: this.config.maxConcurrentSteps ?? 8,
@@ -147,11 +172,9 @@ export class BusinessWorkflows extends TypertRemoteService {
         canReplayAction: action => this.actionRegistry.policy(action)?.replayOnRestart === true,
         actionSideEffect: action => this.actionRegistry.policy(action)?.sideEffect,
         requireHumanBeforeWrite: this.config.requireHumanBeforeWrite !== false,
-        execute: (node, input, signal, attempt) => {
-          if (node.kind === 'agent') return runAnalysis(this.ctx, randomUUID(), node.instruction, input, signal)
-          return this.actionRegistry.execute(node.action, input, { ...attempt, signal,
-            sideEffect: node.sideEffect ?? 'read', fixedParams: node.paramsJson !== undefined })
-        },
+        maxSubworkflowDepth: this.config.maxSubworkflowDepth ?? 3,
+        childInput: (definition, value) => JSON.stringify(validateInputs(parseDraft(definition.draftJson).inputs, value ?? {})),
+        execute: (node, input, signal, attempt) => this.executeNativeNode(node, input, { ...attempt, signal }),
         onStorageFailure: () => { this.ctx.logger.error('Business workflow storage unavailable; reload after checking the checkpoint store.') },
       })
     }
@@ -159,15 +182,14 @@ export class BusinessWorkflows extends TypertRemoteService {
     this.conversationRuns = new ConversationRuns(this.ctx, follows, this.config.tenantId, this.config.pollIntervalMs,
       this.lifetime.signal, id => this.detail(id))
     registerWorkflowTools(this.ctx, {
-      templates: () => this.templates(), selection: owner => this.selection(owner),
-      start: async (request, owner, signal) => {
-        const run = await this.serialCatalog(() => this.startPublication(request, owner, signal))
-        await this.following.attach(owner, run, signal)
-        return run
-      },
+      publications: owner => this.workflowToolCatalog(owner),
+      selection: owner => this.selection(owner),
+      start: (request, owner, signal) => this.startInConversation(request, owner, signal),
       detail: id => this.detail(id), cancel: id => this.cancel(id),
     })
-    this.refreshSelection = installSelectionPolicy(this.ctx, owner => this.selection(owner))
+    this.refreshSelection = installSelectionPolicy(this.ctx, owner => this.selection(owner),
+      () => this.subPluginsHost.hasCollaborativePublications())
+    await this.subPluginsHost.reconcile()
     this.following.resumeExisting()
     if (this.flowable) this.worker = this.work()
   }
@@ -193,6 +215,15 @@ export class BusinessWorkflows extends TypertRemoteService {
     return this.domain.table('templates')
   }
 
+  private get subPluginsHost(): WorkflowSubPluginHost {
+    if (!this.subPluginHost) throw new Error('WORKFLOW_SUBPLUGIN_STORE_UNAVAILABLE')
+    return this.subPluginHost
+  }
+
+  private listTemplates(): WorkflowTemplate[] {
+    return [...this.catalog.entries()].map(([, value]) => value).filter(value => value.tenantId === this.config.tenantId)
+  }
+
   private selection(owner: string): WorkflowChoice | null {
     const record = this.domain?.table('bindings').get(owner)
     return record?.tenantId === this.config.tenantId ? record.selection : null
@@ -213,8 +244,8 @@ export class BusinessWorkflows extends TypertRemoteService {
     await requireLocalConversation(this.ctx, agent, this.lifetime.signal)
     const record = this.domain?.table('bindings').get(sessionId)
     const selection = this.selection(sessionId)
-    const choices = (await this.templates()).flatMap(value => value.published
-      ? [{ id: value.id, version: value.published.version, name: parseDraft(value.published.draftJson).name }] : [])
+    const choices = this.subPluginsHost.published().flatMap(({ draft, publication, settings }) => settings.enabled
+      ? [{ id: draft.id, version: publication.version, name: draft.name }] : [])
     return { sessionId, revision: record?.revision ?? 0, selection, choices,
       selectedAvailable: !selection || choices.some(choice => choice.id === selection.id && choice.version === selection.version),
       busy: agent?.status !== 'idle' }
@@ -242,6 +273,7 @@ export class BusinessWorkflows extends TypertRemoteService {
       if (request.selection) {
         const template = this.template(request.selection.id), published = template.published
         if (!published || published.version !== request.selection.version) throw new Error('WORKFLOW_PUBLICATION_NOT_CURRENT')
+        this.requireEnabledPublication(template.id)
         // PTC-only agents cannot call the native-only bound tool set; keep their current mode intact.
         const visible = (await this.ctx.systemPrompt.assemble({ scope: agent })).tools
         if (!visible.some(tool => tool.name === 'business_workflow_list')) throw new Error('WORKFLOW_NATIVE_TOOLS_REQUIRED')
@@ -378,7 +410,7 @@ export class BusinessWorkflows extends TypertRemoteService {
    */
   @Remote
   templates(): Promise<WorkflowTemplate[]> {
-    return Promise.resolve([...this.catalog.entries()].map(([, value]) => value).filter(value => value.tenantId === this.config.tenantId))
+    return Promise.resolve(this.listTemplates())
   }
 
   /** Save an editable draft without changing its active publication.
@@ -416,6 +448,7 @@ export class BusinessWorkflows extends TypertRemoteService {
       const draft = parseDraft(previous.draftJson)
       if (!draft.description.trim()) throw new Error('WORKFLOW_DESCRIPTION_REQUIRED')
       const graph = this.config.engine === 'typescript' ? this.compileNative(draft) : undefined
+      if (graph) pinSubworkflows(this.subPluginsHost, id, graph, this.config.maxSubworkflowDepth ?? 3)
       const executionGraphJson = graph && JSON.stringify(graph)
       if (graph && !this.nativeRuntime.healthy) throw new Error('WORKFLOW_RUNTIME_UNAVAILABLE')
       const definitionId = executionGraphJson
@@ -427,6 +460,7 @@ export class BusinessWorkflows extends TypertRemoteService {
         ...(executionGraphJson === undefined ? {} : { executionGraphJson }) }
       const record = { ...previous, revision: previous.revision + 1, lastVersion: published.version, published }
       await this.catalog.put(id, record)
+      await this.subPluginsHost.reconcile()
       return record
     })
   }
@@ -443,6 +477,7 @@ export class BusinessWorkflows extends TypertRemoteService {
       if (previous.revision !== expectedRevision) throw new Error('WORKFLOW_REVISION_CONFLICT')
       const record = { ...previous, revision: previous.revision + 1, published: null }
       await this.catalog.put(id, record)
+      await this.subPluginsHost.reconcile()
       return record
     })
   }
@@ -464,12 +499,54 @@ export class BusinessWorkflows extends TypertRemoteService {
     return this.serialCatalog(() => this.startPublication(request, '', this.lifetime.signal))
   }
 
-  private async startPublication(request: StartPublishedRequest, owner: string, signal: AbortSignal): Promise<ProcessDetail> {
+  private mountSubworkflow(scope: Context, definition: PublishedWorkflow): void {
+    const title = definition.draft.name
+    const description = definition.draft.description
+    scope.workflowActions.register({
+      id: subworkflowActionPrefix + definition.settings.slug,
+      category: 'subworkflow', provider: definition.draft.id, title: { zh: title, en: title },
+      description: { zh: description, en: description }, sideEffect: this.subPluginsHost.effect(definition),
+      replayOnRestart: false, inputSchema: workflowInputsSchema(definition.draft.inputs),
+      outputSchema: { type: 'object', properties: { result: {} } },
+      availability: () => {
+        const available = this.subPluginsHost.view(definition).ready
+        return available ? { available } : { available, unavailableReason: 'WORKFLOW_SUBPLUGIN_DEPENDENCIES_UNAVAILABLE' }
+      },
+      execute() { throw new Error('WORKFLOW_ACTION_REQUIRES_TYPESCRIPT') },
+    })
+  }
+
+  private workflowToolCatalog(owner: string) {
+    const selected = this.selection(owner)
+    return this.subPluginsHost.published().flatMap((definition) => {
+      const { draft, publication } = definition
+      if (selected && (draft.id !== selected.id || publication.version !== selected.version)) return []
+      const view = this.subPluginsHost.view(definition)
+      return [{ view: { ...view, ready: view.ready && (selected !== null || this.subPluginsHost.canCollaborate(definition)) },
+        description: draft.description, inputs: draft.inputs }]
+    })
+  }
+
+  private async startInConversation(request: StartPublishedRequest, owner: string, signal: AbortSignal,
+    direct = false): Promise<ProcessDetail> {
+    const run = await this.serialCatalog(() => this.startPublication(request, owner, signal, direct))
+    await this.following.attach(owner, run, signal)
+    return run
+  }
+
+  private async startPublication(request: StartPublishedRequest, owner: string, signal: AbortSignal,
+    direct = false): Promise<ProcessDetail> {
     const selected = owner ? this.selection(owner) : null
-    if (owner && !selected) throw new Error('WORKFLOW_SELECTION_REQUIRED')
     if (selected && (selected.id !== request.id || selected.version !== request.version)) throw new Error('WORKFLOW_SELECTION_MISMATCH')
-    const publication = this.template(request.id).published
-    if (!publication || publication.version !== request.version) throw new Error('WORKFLOW_PUBLICATION_NOT_CURRENT')
+    if (selected && direct) throw new Error('WORKFLOW_CONVERSATION_REQUIRES_SELECTED_WORKFLOW')
+    const definition = this.requireEnabledPublication(request.id)
+    if (owner && !selected) {
+      if (!this.subPluginsHost.canCollaborate(definition)) throw new Error('WORKFLOW_SELECTION_REQUIRED')
+      if (direct && definition.settings.exposure !== 'direct-tool') throw new Error('WORKFLOW_SUBPLUGIN_EXPOSURE_CHANGED')
+      if (!this.subPluginsHost.view(definition).ready) throw new Error('WORKFLOW_SUBPLUGIN_DEPENDENCIES_UNAVAILABLE')
+    }
+    const publication = definition.publication
+    if (publication.version !== request.version) throw new Error('WORKFLOW_PUBLICATION_NOT_CURRENT')
     if (request.inputJson.length > 131072) throw new Error('WORKFLOW_INPUT_TOO_LARGE')
     const draft = parseDraft(publication.draftJson)
     const inputJson = JSON.stringify(validateInputs(draft.inputs, JSON.parse(request.inputJson) as unknown))
@@ -478,10 +555,34 @@ export class BusinessWorkflows extends TypertRemoteService {
     const launch = { requestId: delivery, draftJson: publication.draftJson, inputJson }
     const source = { owner, workflowId: request.id, version: publication.version }
     if (!publication.definitionId.startsWith('ts-v2:')) return this.launch(launch, publication.definitionId, source, signal)
-    // V1 TS publications can still run reads. A current registration cannot grant them write access.
-    const graph = publication.executionGraphJson === undefined ? compileTypescript(draft)
-      : workflowGraphSchema.parse(JSON.parse(publication.executionGraphJson) as unknown)
-    return this.launchNative(launch, source, signal, draft, graph)
+    return this.launchNative(launch, source, signal, draft, publishedGraph(draft, publication))
+  }
+
+  private requireEnabledPublication(id: string) {
+    const definition = this.subPluginsHost.published().find(value => value.settings.workflowId === id)
+    if (!definition) throw new Error('WORKFLOW_PUBLICATION_NOT_CURRENT')
+    if (!definition.settings.enabled) throw new Error('WORKFLOW_SUBPLUGIN_DISABLED')
+    return definition
+  }
+
+  /**
+   * Read the published workflow plugins in the current deployment.
+   * @returns settings and current action dependency status.
+   */
+  @Remote
+  subPlugins(): Promise<WorkflowSubPluginView[]> {
+    return Promise.resolve(this.subPluginsHost.list())
+  }
+
+  /**
+   * Set independent policy for one published workflow as the authenticated DH operator.
+   * @param request - exact publication identity, policy settings, and observed revision.
+   * @returns saved settings with current dependencies.
+   */
+  @Remote
+  configureSubPlugin(request: ConfigureWorkflowSubPluginRequest): Promise<WorkflowSubPluginView> {
+    if (this.ctx.agents.currentInitiator()) return Promise.reject(new Error('WORKFLOW_UI_ACTION_REQUIRED'))
+    return this.serialCatalog(() => this.subPluginsHost.configure(request))
   }
 
   /**
@@ -493,6 +594,33 @@ export class BusinessWorkflows extends TypertRemoteService {
     return Promise.resolve(this.actionRegistry.list().map(({ inputSchema, outputSchema, ...action }) => ({
       ...action, inputSchemaJson: JSON.stringify(inputSchema), outputSchemaJson: JSON.stringify(outputSchema),
     })))
+  }
+
+  private executeNativeNode(node: ExecutableWorkflowNode, input: unknown, execution: WorkflowActionExecution): Promise<unknown> {
+    if (node.kind === 'agent') {
+      return runAnalysis(this.ctx, randomUUID(), node.instruction, input, execution.signal, node.outputSchemaJson)
+    }
+    return this.actionRegistry.execute(node.action, input, { ...execution,
+      sideEffect: node.sideEffect ?? 'read', fixedParams: node.paramsJson !== undefined || node.bindingsJson !== undefined })
+  }
+
+  /**
+   * Test a single native draft node as the authenticated local operator.
+   * @param request - selected node and explicitly provided workflow samples.
+   * @returns the resolved input and output without creating a workflow run.
+   */
+  @Remote
+  testNode(request: TestWorkflowNodeRequest): Promise<TestWorkflowNodeResult> {
+    if (this.ctx.agents.currentInitiator()) return Promise.reject(new Error('WORKFLOW_UI_ACTION_REQUIRED'))
+    if (this.config.engine !== 'typescript') return Promise.reject(new Error('WORKFLOW_ACTION_REQUIRES_TYPESCRIPT'))
+    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(this.config.analysisTimeoutMs)])
+    const task = testWorkflowNode(request, {
+      signal,
+      actionEffect: id => this.actionRegistry.policy(id)?.sideEffect,
+      execute: (node, input, bounded) => this.executeNativeNode(node, input, { signal: bounded }),
+    }).finally(() => { this.nodeTests.delete(task) })
+    this.nodeTests.add(task)
+    return task
   }
 
   /**
@@ -582,15 +710,16 @@ export class BusinessWorkflows extends TypertRemoteService {
     const input = object(JSON.parse(request.inputJson) as unknown)
     assertWorkflowDataFields(input)
     const inputJson = JSON.stringify(source.workflowId ? validateInputs(draft.inputs, input) : input)
+    const subworkflows = pinSubworkflows(this.subPluginsHost, draft.id, graph, this.config.maxSubworkflowDepth ?? 3)
     return nativeDetail(await this.nativeRuntime.start({ ...request, inputJson, name: draft.name,
       workflowId: source.workflowId, workflowVersion: source.version, ownerSessionId: source.owner,
-      graph }, signal))
+      graph, subworkflows }, signal))
   }
 
   private async deploy(draftJson: string): Promise<string> {
     const draft = parseDraft(draftJson), key = processKey(draftJson)
     const legacy = new Set(this.actionRegistry.legacyIds())
-    if (draft.nodes.some(node => node.kind === 'action' && (node.paramsJson?.trim() || (!legacy.has(node.action)
+    if (draft.nodes.some(node => node.kind === 'action' && (node.action.startsWith(subworkflowActionPrefix) || node.paramsJson?.trim() || (!legacy.has(node.action)
       && this.actionRegistry.policy(node.action) !== undefined)))) throw new Error('WORKFLOW_ACTION_REQUIRES_TYPESCRIPT')
     const xml = compileBpmn(draft, key, this.config.tenantId)
     const form = new FormData()
@@ -745,7 +874,8 @@ export class BusinessWorkflows extends TypertRemoteService {
     if (!isNativeRun(id)) throw new Error('WORKFLOW_NATIVE_RETRY_REQUIRED')
     const run = nativeDetail(await this.nativeRuntime.retryStep(id, receipt, options.confirmUncertain === true))
     if (run.ownerSessionId) {
-      await this.following.attach(run.ownerSessionId, run, this.lifetime.signal, true)
+      const root = this.rootForFollow(run)
+      await this.following.attach(root.ownerSessionId, root, this.lifetime.signal, true)
       const owner = this.ctx.agents.get(brandString<SessionId>(run.ownerSessionId))
       if (owner) this.following.resume(owner, true)
     }
@@ -766,6 +896,19 @@ export class BusinessWorkflows extends TypertRemoteService {
     if (this.ctx.agents.currentInitiator()) throw new Error('WORKFLOW_UI_ACTION_REQUIRED')
     await this.conversationProcess(sessionId, id)
     return this.retryStep(id, receipt, options)
+  }
+
+  private rootForFollow(run: ProcessDetail): ProcessDetail {
+    let current = run
+    const seen = new Set([run.id])
+    while (current.parentRunId) {
+      if (seen.has(current.parentRunId)) throw new Error('WORKFLOW_SUBWORKFLOW_LINK_INVALID')
+      const parent = nativeDetail(this.nativeRuntime.detail(current.parentRunId))
+      if (parent.ownerSessionId !== run.ownerSessionId) throw new Error('WORKFLOW_PROCESS_NOT_OWNED_BY_CONVERSATION')
+      seen.add(parent.id)
+      current = parent
+    }
+    return current
   }
 
   /**

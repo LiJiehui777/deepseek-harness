@@ -15,6 +15,7 @@ Design business workflows inside DH and execute pinned revisions through Flowabl
 
 - [Use this package](#use-this-package)
 - [Execution semantics](#execution-semantics)
+- [Data configuration and single-node tests](#data-configuration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
@@ -49,7 +50,15 @@ Select a node to edit its grouped basic, execution, input, condition, and routin
 
 Open a sample, save it to the server, and select Publish for DH. Declare up to 16 scalar startup fields with names, descriptions, types, and required flags. Publishing validates the graph and pins the engine definition, required actions, and read or write effects. Saving later edits updates the draft. By default every route to a TS write must pass a human review. Unpublish prevents future starts while accepted instances continue. Revision conflicts require reopening the saved draft before saving again. Manually select the WeCom todo review workflow in the conversation, then request execution. DH fills declared inputs, starts asynchronously, and returns a run id. Inspect progress in the workflow page and review from the conversation card or the workflow page.
 
-Select Workflow beside the composer permission control to bind the current local conversation to one published version. The menu includes a refresh action; hover over the button for binding guidance. Selection does not start a run; an execution request does. The binding survives refresh and Host restart. The selector reloads on opening and reconnection; stale revisions reject changes. Ordinary chat discusses and recommends workflows but cannot start a new instance; manually select a published version first. Switch to Ordinary chat to remove the binding without canceling accepted runs. Workflow selection requires native-facing workflow tools; PTC-only conversations keep their mode and reject selection.
+Select Workflow beside the composer permission control to bind the current local conversation to one published version. The menu includes a refresh action; hover over the button for binding guidance. Selection does not start a run; an execution request does. The binding survives refresh and Host restart. The selector reloads on opening and reconnection; stale revisions reject changes. Publications require manual binding by default. Catalog and Dedicated tool access let ordinary chats start an opted-in workflow when the user requests it. Switch to Ordinary chat to remove the binding without canceling accepted runs. Workflow selection requires native-facing workflow tools; PTC-only conversations keep their mode and reject selection.
+
+Manage public access and independent activation from Plugins → Workflow plugins or the workbench list. Turning off a workflow withdraws its dedicated tool and nesting action and prevents new starts. Accepted runs use their pinned definitions. The card reports missing or unauthorized action dependencies.
+
+- Manual binding runs a selected version exclusively with the four standard workflow tools.
+- Workflow catalog lets ordinary chats discover and start the workflow alongside file and search tools.
+- Dedicated tool also exposes a named `wf_<slug>` with the published input schema. `maxDirectTools` caps the number of dedicated declarations and defaults to eight.
+
+Enable Allow embedding in other workflows to offer the publication as a TS workflow action. Parent admission pins the selected child definitions. A nested node passes fixed parameters, dynamic bindings, or an upstream object matching the child's declared inputs. A mapped End node supplies the child result. When the child has no mapped End output, the parent uses the last system action or DH analysis result, or the last saved result when there are no such steps. Both flows enforce their own required human review before writes. Child reviews belong to the original conversation.
 
 Conversation cards above the composer emphasize the current execution state and exact review task. Running cards show the last completed business step and current checkpoint; result feedback is a later phase, not a prediction of a condition branch. Workflow names remain secondary in the footer, and a simulated-data tag derives from the pinned graph. View progress opens completed and current steps, saved outputs, and expandable instance information, and offers retry for failed TS steps. The initiating conversation must own the run. Refresh and explicit follow-resume controls are in More actions.
 
@@ -69,9 +78,42 @@ Flowable human review is a user task assigned to `dh-local-operator`. The authen
 
 Node inputs reference a prior output field, or startup data when the source is empty. Start, built-in pass, review, wait, and analysis outputs use a `result` field. Missing required inputs stop execution. Conditions support a dedicated existence check. The UI separates durable engine instances and human tasks from browser-only manual previews.
 
+A parent persists a derived child identity before releasing its slot. The scheduler recovers the same checkpoints on restart. A child finishing, failing, or being canceled wakes its parent. Retrying a failed child step through the parent preserves its earlier results. An uncertain write still requires operator confirmation. Canceling a parent cancels its active child. Publication and admission reject dependency cycles and enforce `maxSubworkflowDepth` (default three).
+
 Active follow ownership is stored separately in `business_workflow_follows` version 1. Reopening its local owner resumes an attached run without restarting it. Plugin messages use logged notice contexts; engine results are reference data and never authorize approval or tool access. A late crash between persisting a completion notice and deleting its follow can repeat that notice after restart.
 
 Saved drafts, publication pointers, and conversation bindings use the DH storage domain `business_workflows`; unsaved edits and manual previews remain browser-owned. Version 1 JSON imports accept 2–64 uniquely identified nodes and default absent condition settings to equality against `true`. Graph validation reports invalid targets, cycles, unreachable nodes, missing configuration, and non-upstream references. JSON export excludes engine credentials and run history.
+
+<a id="data-configuration"></a>
+
+## Data configuration and single-node tests
+
+In a TypeScript workflow, open **Data configuration** in the selected node's settings. An action can combine literals with references to startup fields and multiple earlier steps. A reference that occupies the entire JSON string preserves its JSON type. A reference inside text inserts a string. For example, the following dynamic parameters use an analysis title, a prior step's first row, and a startup note.
+
+```json
+{
+  "title": "{{nodes.analyze.result.title}}",
+  "description": "Order {{nodes.read-order.result.rows.0.id}}: {{inputs.note}}"
+}
+```
+
+Use the node id shown in the editor. Dynamic keys replace matching fixed keys. References must name upstream steps. A reference to data missing on the branch taken stops the step with a field error. Fixed parameters still treat braces as literal text.
+
+For DH analysis, set the **Structured output** JSON Schema. DH asks the model for one JSON value and checks the answer against the same schema subset used by DH tools. Downstream conditions can read fields such as `result.requiresReview`. The optional **Workflow output mapping** on the End node uses the same reference syntax. The mapped value is stored as `result` and returned to a parent workflow.
+
+For isolated testing, the authenticated local operator can call `businessWorkflows.testNode({ draftJson, nodeId, sampleJson })`. In `sampleJson`, supply startup data under `inputs` and use `nodes` to supply the saved output envelope of each referenced upstream step.
+
+```json
+{
+  "inputs": {"note": "Attach a picture"},
+  "nodes": {
+    "analyze": {"result": {"title": "Check the report"}},
+    "read-order": {"result": {"rows": [{"id": "QA-17"}]}}
+  }
+}
+```
+
+The reply contains `inputJson` and `outputJson`. Reads and analysis use the current connector and model configuration. Conditions and mapped End nodes can be evaluated with samples alone. Trials create no workflow instance. To verify a write action, run a workflow through its configured approval path.
 
 ## Model Experience
 
@@ -79,7 +121,7 @@ Saved drafts, publication pointers, and conversation bindings use the DH storage
 
 #### What the model sees
 
-Four fixed tools discover current publications, start a selected version, inspect a conversation-owned run, and cancel it. Discovery returns purposes and declared fields in bounded pages; starts reject undeclared or mistyped inputs. Tool results are logged through the normal Agent loop. Human approval, event confirmation, editing, and publication have no workflow tool. Admission rejects remote enterprise sessions and their descendants, including persisted ancestry; the executor derives owner and delivery identity from trusted call metadata. A bound conversation receives a logged dynamic context naming its selected id and version. Prompt assembly exposes only the four workflow tools. A monotonic registry guard also denies unrelated calls, including late scope-owned tools; start checks the selected id and version again at acceptance, and status/cancel check workflow identity. Selection changes run as Agent idle maintenance, so a queued message cannot begin before the binding write settles. Ordinary conversations hide the workflow start tool, and both the registry and start executor reject unbound calls; other tools remain available. Read-only discovery supports recommendations, and existing runs can be inspected or explicitly canceled. Selection and workbench-start entry points reject Agent-attributed calls to prevent bypassing manual selection.
+Four fixed tools discover current publications, start an admitted version, inspect a conversation-owned run, and cancel it. Discovery returns purposes and declared fields in bounded pages; starts reject undeclared or mistyped inputs. Tool results are logged through the normal Agent loop. Human approval, event confirmation, editing, and publication have no workflow tool. Admission rejects remote enterprise sessions and their descendants, including persisted ancestry; the executor derives owner and delivery identity from trusted call metadata. A bound conversation receives a logged dynamic context naming its selected id and version. Prompt assembly exposes only the four workflow tools. A monotonic registry guard also denies unrelated calls, including late scope-owned tools; start checks the selected id and version again at acceptance, and status/cancel check workflow identity. Selection changes run as Agent idle maintenance, so a queued message cannot begin before the binding write settles. Ordinary conversations keep their ordinary tools and can use catalog and dedicated workflow starts when a publication opts in. Acceptance checks the live policy, current version, and dependencies. Read-only discovery supports recommendations, and existing runs can be inspected or explicitly canceled. Selection and workbench-start entry points reject Agent-attributed calls to prevent bypassing manual selection.
 
 ##### Conversation workflow instruction
 
@@ -93,13 +135,19 @@ This conversation is bound to the selected published business workflow. Use busi
 This conversation is in ordinary chat mode. You may discuss or recommend published business workflows, but cannot start one. Ask the user to manually select a workflow in the conversation workflow selector before requesting execution. Do not change the selection or use another tool or service to bypass it. Existing runs remain active; use their returned runId for progress questions.
 ```
 
+##### Collaborative chat instruction
+
+```markdown
+This conversation is in ordinary chat mode. You can use available workflows from the catalog or a dedicated workflow tool only when the user asks you to execute one. For suggestions or discussion, do not start a workflow. Use the returned runId to check progress. Workflows with manual binding require the user to select them first. Human review always requires the user to act in DH.
+```
+
 #### Token effect
 
-Ordinary chat includes a fixed selection-requirement context. Discovery and status results enter the initiating conversation. Each result is bounded to 64 KiB; oversized status outputs are omitted with an explicit flag. The start tool returns immediately, while the initiating turn remains pending. Waiting spends no model calls; resuming a reopened Session and reporting a settled workflow each add a model-facing notice. Settlement notices omit oversized outputs, then optional step details, to keep the full message below 64 KiB.
+Ordinary chat gets a stable context for the current availability of collaborative workflows. Discovery and status results enter the initiating conversation. Each result is bounded to 64 KiB; oversized status outputs are omitted with an explicit flag. The start tool returns immediately, while the initiating turn remains pending. Waiting spends no model calls; resuming a reopened Session and reporting a settled workflow each add a model-facing notice. Settlement notices omit oversized outputs, then optional step details, to keep the full message below 64 KiB.
 
 #### KV Cache effect
 
-Fixed tool descriptions and schemas stay stable across publication changes. Current catalog entries and run data appear only in tool results.
+Fixed tool descriptions and schemas stay stable. Enabling, disabling, or updating a dedicated workflow can change the visible tool declarations. The tool log records catalog entries and run data in tool results.
 
 ### Workflow analysis
 

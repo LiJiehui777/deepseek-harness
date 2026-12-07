@@ -8,6 +8,8 @@
 
 [`WorkflowDraft` 与 `DraftNode`](../../packages/business-workflow/workbench/src/shared/types.ts)描述无环图。节点编号标识编辑数据，生成的 BPMN 活动编号标识引擎执行。节点包含类型、后续节点、可选的条件失败出口、输入来源、输出字段路径、说明与审核角色描述。条件额外指定相等、不等或存在性检查，以及用于比较的 JSON 标量。`WorkflowInputField` 声明启动字段名、说明、标量类型（`string`、`number` 或 `boolean`）及必填标记；每个草稿最多 16 个字段。交换文档包含 `version: 1` 和 `draft` 对象；缺少 `inputs` 表示没有字段。
 
+TS 节点还支持用 `bindingsJson` 配置动作参数、用 `outputSchemaJson` 校验 DH 结构化输出，以及用 `outputMappingJson` 映射结束节点结果。这些设置随执行图固定。引用语法与试跑示例见[数据配置说明](../../packages/business-workflow/workbench/README.zh.md#data-configuration)。
+
 ## 运行时投影
 
 浏览器安全的[运行时类型](../../packages/business-workflow/workbench/src/shared/runtime.ts)通过已认证的 `businessWorkflows` Remote 命名空间投影两种引擎的状态。
@@ -19,6 +21,8 @@
 | `WorkflowTemplate` | 服务端持有的 `id`、`tenantId`、`revision`、`lastVersion`、可编辑 `draftJson`、`updatedAt`，以及可为空的当前 `published` 快照。 |
 | `WorkflowPublication` | 单调递增的 `version`、确切引擎 `definitionId`、固定 `draftJson` 及 `publishedAt`。  新发布版本还固定动作依赖、读写属性及 TS 执行图。 |
 | `SaveTemplateRequest` | `id`、`expectedRevision`（零表示新建）及可编辑 `draftJson`；冲突会拒绝。 |
+| `TestWorkflowNodeRequest` | 草稿 JSON、试跑节点编号及可选的启动参数与上游输出样本 JSON。 |
+| `TestWorkflowNodeResult` | 试跑节点编号，以及有大小限制的实际输入和输出 JSON。仅供本机操作人使用。 |
 | `StartPublishedRequest` | 模板 `id`、当前 `version`、投递 `requestId` 及 `inputJson`；只接受声明的标量输入。 |
 | `WorkflowChoice` | 已发布的 `id`、固定 `version` 及显示名称 `name`；选择器不增加连接器权限。 |
 | `ConversationWorkflowState` | 会话编号、绑定 `revision`、可为空的 `selection`、当前发布的 `choices`、`selectedAvailable` 及 Agent 的 `busy` 状态。 |
@@ -29,9 +33,11 @@
 | `ConversationReviewDetail` | 实例保存的依据及人工节点准确的 `inputJson`；输入为 null 表示选定任务已结束。 |
 | `WorkflowActionView` | 当前动作编号、来源、双语名称、可用性及读写属性。输入和输出 Schema 以 JSON 字符串传递。 |
 | `RetryWorkflowStepOptions` | 本机操作人核对外部写入后的确认。失败步骤的回执单独传递。 |
+| `WorkflowSubPluginView` | 已发布版本的启停状态、调用方式、嵌套开关、设置版本、最大副作用及当前动作依赖状态。 |
+| `ConfigureWorkflowSubPluginRequest` | 本机操作人的设置更新，包含工作流编号和预期设置版本。 |
 | `EngineHealth` | `connected`、`version`、`error` 、可选的引擎类型及 Host 选定的浏览器刷新间隔。 |
 | `ProcessSummary` | 实例编号、名称、`running`／`completed`／`canceled` 状态、开始及结束时间。列表返回本部署最新的 30 条实例。 |
-| `ProcessDetail` | 摘要加提交的草稿与输入 JSON、当前任务、已完成节点编号、各节点已保存的输出 JSON，以及 `ownerSessionId`、`workflowId` 和 `workflowVersion`。 |
+| `ProcessDetail` | 摘要加提交的草稿与输入 JSON、当前任务、已完成节点编号、各节点已保存的输出 JSON，以及 `ownerSessionId`、`workflowId` 和 `workflowVersion`。嵌套运行还可能包含父或子实例编号。 |
 | `EngineWorkItem` | 引擎编号、编辑节点编号、名称、类型、等待／执行／不可用／失败状态及不含凭证的错误码。 失败的原生节点可带 `retryable`，写入结果未确认时带 `uncertainStep`。 |
 
 审核和等待方法必须引用本部署实例中对应类型的当前任务，不存在完成任意节点的操作。持久实例与编辑器变更及浏览器预览相互独立。[执行决策](../../.agents/notes/implemented/feature/2026-11-02-flowable-business-execution.zh.md)解释引擎状态归属与分析限制。
@@ -139,10 +145,30 @@ Route each authorized request to the engine that owns its publication or instanc
 @Remote async startPublished(request: StartPublishedRequest): Promise<ProcessDetail>
 
 /**
+ * Read the published workflow plugins in the current deployment.
+ * @returns settings and current action dependency status.
+ */
+@Remote subPlugins(): Promise<WorkflowSubPluginView[]>
+
+/**
+ * Set independent policy for one published workflow as the authenticated DH operator.
+ * @param request - exact publication identity, policy settings, and observed revision.
+ * @returns saved settings with current dependencies.
+ */
+@Remote configureSubPlugin(request: ConfigureWorkflowSubPluginRequest): Promise<WorkflowSubPluginView>
+
+/**
  * List the registered action descriptions and their current availability.
  * @returns browser-safe action metadata.
  */
 @Remote actions(): Promise<WorkflowActionView[]>
+
+/**
+ * Test a single native draft node as the authenticated local operator.
+ * @param request - selected node and explicitly provided workflow samples.
+ * @returns the resolved input and output without creating a workflow run.
+ */
+@Remote testNode(request: TestWorkflowNodeRequest): Promise<TestWorkflowNodeResult>
 
 /**
  * Read the configured launch engine; legacy credentials stay on the Host.

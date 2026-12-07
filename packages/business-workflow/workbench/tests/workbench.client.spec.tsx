@@ -67,10 +67,10 @@ it('edits a draft, exposes preview limitations, and opens a simulated human task
     const value = useSyncExternalStore(listener => store.subscribe(listener), () => store.getSnapshot(), () => store.getSnapshot())
     const props = { t, actions: store.actions,
       useStore: (selector: (state: typeof value) => unknown) => selector(value), download: () => {},
-      useEngine: (selector: (state: import('../src/client/engine-controller.ts').EngineState) => unknown) => selector({ health: null, templates: [], actions: [], runs: [], detail: null, busy: false, error: '' }),
+      useEngine: (selector: (state: import('../src/client/engine-controller.ts').EngineState) => unknown) => selector({ health: null, templates: [], actions: [], subPlugins: [], runs: [], detail: null, busy: false, error: '' }),
       saveTemplate: async () => undefined, publishTemplate: async () => undefined, unpublishTemplate: async () => undefined,
       startPublishedProcess: () => {}, refreshEngine: () => {}, startProcess: () => {}, openProcess: () => {},
-      retryProcess: () => {}, reviewProcess: () => {},
+      configureSubPlugin: () => {}, retryProcess: () => {}, reviewProcess: () => {},
       arriveProcess: () => {}, cancelProcess: () => {},
     } as Parameters<typeof WorkbenchPage>[0]
     return <WorkbenchPage {...props} />

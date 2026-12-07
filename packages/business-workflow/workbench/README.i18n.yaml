@@ -12,14 +12,17 @@
   en: 36a128422e7f3770
   zh: 86791e8607d19147
 /deepseek-ai-dsh-business-workflow-workbench/table-of-contents:
-  en: d1be9432d713a7f9
-  zh: 27e52f3e6d567466
+  en: 63578f550ec00626
+  zh: 0145fbc3911f70e1
 /deepseek-ai-dsh-business-workflow-workbench/use-this-package:
-  en: dc371124e219effd
-  zh: 413be7ce1c186784
+  en: 46256cc49ccad189
+  zh: de9ca19d2a07309a
 /deepseek-ai-dsh-business-workflow-workbench/execution-semantics:
-  en: 1d2906a611da4877
-  zh: 8a7ee1d0e9e4fcbd
+  en: cd337b6e454c2869
+  zh: 20be74110bbdecea
+/deepseek-ai-dsh-business-workflow-workbench/data-configuration-and-single-node-tests:
+  en: 5fc8fb85f7c3b760
+  zh: d55c2c97b48b3c73
 /deepseek-ai-dsh-business-workflow-workbench/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -27,20 +30,23 @@
   en: 8e6822db32b43f35
   zh: 42a192cfa67b0192
 /deepseek-ai-dsh-business-workflow-workbench/model-experience/workflow-tools/what-the-model-sees:
-  en: 19cb3797701c42d0
-  zh: 1e489e1e21da4578
+  en: 698d7dad480229ef
+  zh: 4b8d91f886279ae4
 /deepseek-ai-dsh-business-workflow-workbench/model-experience/workflow-tools/what-the-model-sees/conversation-workflow-instruction:
   en: 99a179187037cd1c
   zh: 215f5bd35c427793
 /deepseek-ai-dsh-business-workflow-workbench/model-experience/workflow-tools/what-the-model-sees/ordinary-chat-instruction:
   en: 69e2e66528e59d4a
   zh: 817cd26c3ac53d90
+/deepseek-ai-dsh-business-workflow-workbench/model-experience/workflow-tools/what-the-model-sees/collaborative-chat-instruction:
+  en: 0b0a49a5bb2f45a6
+  zh: f801c03e77087502
 /deepseek-ai-dsh-business-workflow-workbench/model-experience/workflow-tools/token-effect:
-  en: 81b62218995fa64f
-  zh: c240c35ea07a00ad
+  en: d50361ee259187cd
+  zh: e9c1be07bed1905a
 /deepseek-ai-dsh-business-workflow-workbench/model-experience/workflow-tools/kv-cache-effect:
-  en: f52c8253c9acbb75
-  zh: cc6f0ea20d18725f
+  en: 2b24e92352ec8607
+  zh: c070daa797ebf021
 /deepseek-ai-dsh-business-workflow-workbench/model-experience/workflow-analysis:
   en: c9b9c0389c9179af
   zh: f92cb9124c22066b

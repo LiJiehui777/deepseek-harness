@@ -21,6 +21,9 @@ export const processKey = (draftJson: string): string => `dh_business_${createHa
  * @returns deployable BPMN XML without arbitrary executable content.
  */
 export function compileBpmn(draft: WorkflowDraft, key: string, tenant: string): string {
+  if (draft.nodes.some(node => node.bindingsJson?.trim() || node.outputSchemaJson?.trim() || node.outputMappingJson?.trim())) {
+    throw new Error('WORKFLOW_ACTION_REQUIRES_TYPESCRIPT')
+  }
   const issues = validateDraft(draft)
   if (issues.length) throw new Error(`INVALID_DRAFT: ${issues.map(item => item.code).join(', ')}`)
   for (const node of draft.nodes) {

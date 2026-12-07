@@ -28,7 +28,7 @@ export interface EngineWorkItem {
   id: WorkItemId
   nodeId: string
   name: string
-  kind: 'human' | 'wait' | 'agent' | 'action' | 'condition'
+  kind: 'human' | 'wait' | 'agent' | 'action' | 'condition' | 'end'
   status: 'waiting' | 'executing' | 'unavailable' | 'failed'
   error: string
   retryable?: boolean
@@ -39,12 +39,29 @@ export interface ProcessDetail extends ProcessSummary {
   draftJson: string
   inputJson: string
   ownerSessionId: string
+  parentRunId?: ProcessId
+  childRunId?: ProcessId
   workflowId: string
   workflowVersion: number
   items: EngineWorkItem[]
   completed: string[]
   results: Array<{ nodeId: string; json: string }>
 }
+/** Isolated draft-node execution against local operator samples. */
+export interface TestWorkflowNodeRequest {
+  draftJson: string
+  nodeId: string
+  /** Optional JSON object with `inputs` and `nodes` keyed by upstream node id. */
+  sampleJson?: string
+}
+
+/** Resolved input and node outcome, in persisted workflow output shape. */
+export interface TestWorkflowNodeResult {
+  nodeId: string
+  inputJson: string
+  outputJson: string
+}
+
 /** Explicit start request; repeated delivery retains one business key in one DH host. */
 export interface StartProcessRequest {
   requestId: string
@@ -72,6 +89,37 @@ export interface WorkflowPublication {
   maxSideEffect?: 'read' | 'write' | undefined
   executionGraphJson?: string | undefined
 }
+/** How a published workflow is exposed in ordinary and explicitly bound conversations. */
+export type WorkflowExposureMode = 'exclusive-session' | 'catalog' | 'direct-tool'
+
+/** Durable settings and current connector availability of a publication. */
+export interface WorkflowSubPluginView {
+  workflowId: string
+  slug: string
+  name: string
+  version: number
+  enabled: boolean
+  exposure: WorkflowExposureMode
+  allowSubworkflow: boolean
+  revision: number
+  updatedAt: string
+  native: boolean
+  directTool?: string
+  ready: boolean
+  missingActions: string[]
+  unavailableActions: string[]
+  maxSideEffect: 'read' | 'write'
+}
+
+/** Local operator update against an observed settings revision. */
+export interface ConfigureWorkflowSubPluginRequest {
+  workflowId: string
+  expectedRevision: number
+  enabled: boolean
+  exposure: WorkflowExposureMode
+  allowSubworkflow: boolean
+}
+
 /** Optimistic save; zero means create. */
 export interface SaveTemplateRequest {
   id: string

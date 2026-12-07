@@ -8,6 +8,8 @@ The [business-workflow package group](../../packages/business-workflow/README.md
 
 [`WorkflowDraft` and `DraftNode`](../../packages/business-workflow/workbench/src/shared/types.ts) describe an acyclic graph. Node ids identify editor data; generated BPMN activity ids identify engine execution. A node names its kind, successor, optional failed-condition successor, input source, output field path, instruction, and review-role description. A condition additionally selects equality, inequality, or existence and a scalar JSON comparison value. `WorkflowInputField` declares a startup field name, description, scalar type (`string`, `number`, or `boolean`), and required flag. A draft has at most 16 fields. The interchange document has `version: 1` and a `draft` object; absent `inputs` means no fields.
 
+TS nodes also accept optional `bindingsJson` for action parameters, `outputSchemaJson` for structured DH analysis, and `outputMappingJson` for explicit End results. The native graph pins these fields. See the [data configuration guide](../../packages/business-workflow/workbench/README.md#data-configuration) for reference syntax and trials.
+
 ## Runtime projections
 
 The browser-safe [runtime types](../../packages/business-workflow/workbench/src/shared/runtime.ts) are projected from both engines through the authenticated `businessWorkflows` Remote namespace.
@@ -19,6 +21,8 @@ The browser-safe [runtime types](../../packages/business-workflow/workbench/src/
 | `WorkflowTemplate` | Server-owned `id`, `tenantId`, `revision`, `lastVersion`, editable `draftJson`, `updatedAt`, and nullable active `published` snapshot. |
 | `WorkflowPublication` | Monotonic `version`, exact engine `definitionId`, pinned `draftJson`, and `publishedAt`.  New publications also pin action dependencies, read or write effects, and the TS execution graph. |
 | `SaveTemplateRequest` | `id`, `expectedRevision` (zero creates), and editable `draftJson`; conflicts reject. |
+| `TestWorkflowNodeRequest` | Draft JSON, selected node id, and optional sample JSON with startup inputs and upstream outputs. |
+| `TestWorkflowNodeResult` | Selected node id and bounded JSON for its resolved inputs and output. Trials use local operator permissions. |
 | `StartPublishedRequest` | Template `id`, current `version`, delivery `requestId`, and `inputJson`; only declared scalar inputs are accepted. |
 | `WorkflowChoice` | Published `id`, pinned `version`, and display `name`; selector display grants no extra connector permission. |
 | `ConversationWorkflowState` | Session id, binding `revision`, nullable `selection`, current published `choices`, `selectedAvailable`, and Agent `busy` state. |
@@ -29,9 +33,11 @@ The browser-safe [runtime types](../../packages/business-workflow/workbench/src/
 | `ConversationReviewDetail` | Pinned process evidence and exact human-node `inputJson`; null input means the selected task has ended. |
 | `WorkflowActionView` | Live id, provider, localized labels, availability, read or write effect, and JSON strings for the input and output schemas. |
 | `RetryWorkflowStepOptions` | Local operator confirmation of an unconfirmed external write. The failed attempt receipt is supplied separately. |
+| `WorkflowSubPluginView` | Publication access policy, nesting permission, settings revision, maximum side effect, and current dependency health. |
+| `ConfigureWorkflowSubPluginRequest` | Local operator update against an exact workflow id and expected settings revision. |
 | `EngineHealth` | `connected`, `version`, `error`, the optional engine kind, and the Host-selected browser refresh interval. |
 | `ProcessSummary` | Instance id, name, `running`/`completed`/`canceled` status, start and end times. The list returns the newest 30 owned runs. |
-| `ProcessDetail` | Summary plus submitted draft and input JSON, current work items, completed node ids, persisted per-node output JSON, `ownerSessionId`, `workflowId`, and `workflowVersion`. |
+| `ProcessDetail` | Summary plus submitted draft and input JSON, current work items, completed node ids, persisted per-node output JSON, `ownerSessionId`, `workflowId`, and `workflowVersion`. Nested instances can additionally expose the parent or current child run id. |
 | `EngineWorkItem` | Engine id, editor node id, name, kind, waiting/executing/unavailable/failed status, and a non-secret error code. A failed native item can expose `retryable` and an `uncertainStep` flag for unconfirmed writes. |
 
 Review and wait methods require the current item of the corresponding kind in an owned instance. There is no operation for completing an arbitrary node. Persisted instances remain independent of editor changes and browser previews. The [execution decision](../../.agents/notes/implemented/feature/2026-11-02-flowable-business-execution.md) explains engine ownership and analysis restrictions.
@@ -139,10 +145,30 @@ Route each authorized request to the engine that owns its publication or instanc
 @Remote async startPublished(request: StartPublishedRequest): Promise<ProcessDetail>
 
 /**
+ * Read the published workflow plugins in the current deployment.
+ * @returns settings and current action dependency status.
+ */
+@Remote subPlugins(): Promise<WorkflowSubPluginView[]>
+
+/**
+ * Set independent policy for one published workflow as the authenticated DH operator.
+ * @param request - exact publication identity, policy settings, and observed revision.
+ * @returns saved settings with current dependencies.
+ */
+@Remote configureSubPlugin(request: ConfigureWorkflowSubPluginRequest): Promise<WorkflowSubPluginView>
+
+/**
  * List the registered action descriptions and their current availability.
  * @returns browser-safe action metadata.
  */
 @Remote actions(): Promise<WorkflowActionView[]>
+
+/**
+ * Test a single native draft node as the authenticated local operator.
+ * @param request - selected node and explicitly provided workflow samples.
+ * @returns the resolved input and output without creating a workflow run.
+ */
+@Remote testNode(request: TestWorkflowNodeRequest): Promise<TestWorkflowNodeResult>
 
 /**
  * Read the configured launch engine; legacy credentials stay on the Host.

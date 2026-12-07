@@ -7,6 +7,9 @@ export interface DraftNode {
   name: string
   action: string
   paramsJson?: string
+  bindingsJson?: string
+  outputSchemaJson?: string
+  outputMappingJson?: string
   instruction: string
   source: string
   field: string
@@ -30,7 +33,7 @@ export interface WorkflowDraft {
   inputs: WorkflowInputField[]
   nodes: DraftNode[]
 }
-export type IssueCode = 'start' | 'end' | 'target' | 'cycle' | 'unreachable' | 'source' | 'required' | 'actionParams'
+export type IssueCode = 'start' | 'end' | 'target' | 'cycle' | 'unreachable' | 'source' | 'required' | 'actionParams' | 'dataConfig'
 export interface DraftIssue { code: IssueCode; nodeId: string }
 export type PreviewStatus = 'ready' | 'human' | 'event' | 'completed' | 'rejected' | 'stopped'
 export interface PreviewRun {

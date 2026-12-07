@@ -1,8 +1,9 @@
 /** Compile the current editor format into the versioned, layout-independent execution graph. */
-import { workflowGraphSchema } from '@deepseek-ai/dsh-business-workflow-core'
+import { mappingDependencies, workflowGraphSchema } from '@deepseek-ai/dsh-business-workflow-core'
 import type { WorkflowBinding, WorkflowGraphV2, WorkflowNodeV2, WorkflowSideEffect } from '@deepseek-ai/dsh-business-workflow-core'
-import { validateDraft } from '../shared/draft.ts'
+import { upstreamNodeIds, validateDraft } from '../shared/draft.ts'
 import type { DraftNode, WorkflowDraft } from '../shared/types.ts'
+import { analysisOutputSchema } from './agent.ts'
 
 interface CompilePolicy {
   actionSideEffect(id: string): WorkflowSideEffect | undefined
@@ -15,11 +16,14 @@ function convertNode(node: DraftNode, policy?: CompilePolicy): WorkflowNodeV2 {
   const input: WorkflowBinding = node.source ? { from: 'node', nodeId: node.source, path } : { from: 'inputs', path }
   switch (node.kind) {
     case 'start': return { ...identity, kind: 'start' }
-    case 'end': return { ...identity, kind: 'end' }
+    case 'end': return { ...identity, kind: 'end',
+      ...(node.outputMappingJson?.trim() ? { outputMappingJson: node.outputMappingJson } : {}) }
     case 'action': return { ...identity, input, kind: 'action', action: node.action,
       ...(node.paramsJson?.trim() ? { paramsJson: node.paramsJson } : {}),
+      ...(node.bindingsJson?.trim() ? { bindingsJson: node.bindingsJson } : {}),
       sideEffect: policy?.actionSideEffect(node.action) }
-    case 'agent': return { ...identity, input, kind: 'agent', instruction: node.instruction }
+    case 'agent': return { ...identity, input, kind: 'agent', instruction: node.instruction,
+      ...(node.outputSchemaJson?.trim() ? { outputSchemaJson: node.outputSchemaJson } : {}) }
     case 'human': return { ...identity, input, kind: 'human' }
     case 'wait': return { ...identity, input, kind: 'wait' }
     case 'condition': {
@@ -53,6 +57,15 @@ export function compileTypescript(draft: WorkflowDraft, policy?: CompilePolicy):
   }
   const graph = workflowGraphSchema.parse({ schemaVersion: 2, requireHumanBeforeWrite: policy?.requireHumanBeforeWrite,
     nodes: draft.nodes.map(node => convertNode(node, policy)), edges })
+  for (const node of graph.nodes) {
+    if (node.kind === 'agent' && node.outputSchemaJson !== undefined) analysisOutputSchema(node.outputSchemaJson)
+    const mapping = node.kind === 'action' ? node.bindingsJson : node.kind === 'end' ? node.outputMappingJson : undefined
+    if (mapping === undefined) continue
+    const allowed = upstreamNodeIds(draft, node.id)
+    for (const dependency of mappingDependencies(mapping)) {
+      if (!allowed.has(dependency)) throw new Error('WORKFLOW_BINDING_NOT_UPSTREAM')
+    }
+  }
   if (policy?.requireHumanBeforeWrite !== false) assertReviewedWrites(graph)
   return graph
 }

@@ -653,10 +653,28 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when an Agent calls this operator entry instead of the selected-workflow tool.'],
       },
       {
+        signature: '@Remote subPlugins(): Promise<WorkflowSubPluginView[]>',
+        description: 'Read the published workflow plugins in the current deployment.',
+        parameters: [],
+        returns: 'settings and current action dependency status.',
+      },
+      {
+        signature: '@Remote configureSubPlugin(request: ConfigureWorkflowSubPluginRequest): Promise<WorkflowSubPluginView>',
+        description: 'Set independent policy for one published workflow as the authenticated DH operator.',
+        parameters: [{ name: 'request', description: 'exact publication identity, policy settings, and observed revision.' }],
+        returns: 'saved settings with current dependencies.',
+      },
+      {
         signature: '@Remote actions(): Promise<WorkflowActionView[]>',
         description: 'List the registered action descriptions and their current availability.',
         parameters: [],
         returns: 'browser-safe action metadata.',
+      },
+      {
+        signature: '@Remote testNode(request: TestWorkflowNodeRequest): Promise<TestWorkflowNodeResult>',
+        description: 'Test a single native draft node as the authenticated local operator.',
+        parameters: [{ name: 'request', description: 'selected node and explicitly provided workflow samples.' }],
+        returns: 'the resolved input and output without creating a workflow run.',
       },
       {
         signature: '@Remote async health(): Promise<EngineHealth>',
@@ -7733,6 +7751,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ConfigureCall = (controls: Readonly<LlmCallControls>, model: Readonly<LlmResolvedModelInfo>) => LlmCallControls;',
   },
   {
+    name: 'ConfigureWorkflowSubPluginRequest',
+    declaration: 'export interface ConfigureWorkflowSubPluginRequest {\n    workflowId: string;\n    expectedRevision: number;\n    enabled: boolean;\n    exposure: WorkflowExposureMode;\n    allowSubworkflow: boolean;\n}',
+  },
+  {
     name: 'ConfinedArgv',
     declaration: 'export interface ConfinedArgv {\n    argv: string[];\n    enforcement: SandboxEnforcement;\n    denialSignatures: readonly string[];\n    runnerFailureRules: readonly RunnerFailureRule[];\n}',
   },
@@ -8298,7 +8320,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EngineWorkItem',
-    declaration: 'export interface EngineWorkItem {\n    id: WorkItemId;\n    nodeId: string;\n    name: string;\n    kind: \'human\' | \'wait\' | \'agent\' | \'action\' | \'condition\';\n    status: \'waiting\' | \'executing\' | \'unavailable\' | \'failed\';\n    error: string;\n    retryable?: boolean;\n    uncertainStep?: boolean;\n}',
+    declaration: 'export interface EngineWorkItem {\n    id: WorkItemId;\n    nodeId: string;\n    name: string;\n    kind: \'human\' | \'wait\' | \'agent\' | \'action\' | \'condition\' | \'end\';\n    status: \'waiting\' | \'executing\' | \'unavailable\' | \'failed\';\n    error: string;\n    retryable?: boolean;\n    uncertainStep?: boolean;\n}',
   },
   {
     name: 'EnteredWorktree',
@@ -10346,7 +10368,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProcessDetail',
-    declaration: 'export interface ProcessDetail extends ProcessSummary {\n    draftJson: string;\n    inputJson: string;\n    ownerSessionId: string;\n    workflowId: string;\n    workflowVersion: number;\n    items: EngineWorkItem[];\n    completed: string[];\n    results: Array<{\n        nodeId: string;\n        json: string;\n    }>;\n}',
+    declaration: 'export interface ProcessDetail extends ProcessSummary {\n    draftJson: string;\n    inputJson: string;\n    ownerSessionId: string;\n    parentRunId?: ProcessId;\n    childRunId?: ProcessId;\n    workflowId: string;\n    workflowVersion: number;\n    items: EngineWorkItem[];\n    completed: string[];\n    results: Array<{\n        nodeId: string;\n        json: string;\n    }>;\n}',
   },
   {
     name: 'ProcessId',
@@ -12481,6 +12503,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TestPublishRequest {\n    readonly sessionId: string;\n}',
   },
   {
+    name: 'TestWorkflowNodeRequest',
+    declaration: 'export interface TestWorkflowNodeRequest {\n    draftJson: string;\n    nodeId: string;\n    sampleJson?: string;\n}',
+  },
+  {
+    name: 'TestWorkflowNodeResult',
+    declaration: 'export interface TestWorkflowNodeResult {\n    nodeId: string;\n    inputJson: string;\n    outputJson: string;\n}',
+  },
+  {
     name: 'TextProps',
     declaration: 'export interface TextProps {\n    readonly color?: string | undefined;\n    readonly bold?: boolean | undefined;\n    readonly dimColor?: boolean | undefined;\n    readonly italic?: boolean | undefined;\n    readonly underline?: boolean | undefined;\n    readonly children?: UiNode | undefined;\n}',
   },
@@ -13137,6 +13167,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WorkflowErrorCode = \'SCRIPT_PARSE\' | \'META_INVALID\' | \'INVALID_ARGUMENT\' | \'UNSUPPORTED_OPTION\' | \'UNSUPPORTED_SCHEMA\' | \'AGENT_CAP\' | \'ITEM_CAP\' | \'AGENT_START\' | \'AGENT_RESULT\' | \'RESULT_UNSERIALIZABLE\' | \'CANCELLED\' | \'RUN_FAILED\';',
   },
   {
+    name: 'WorkflowExposureMode',
+    declaration: 'export type WorkflowExposureMode = \'exclusive-session\' | \'catalog\' | \'direct-tool\';',
+  },
+  {
     name: 'WorkflowMeta',
     declaration: 'export interface WorkflowMeta {\n    name: string;\n    description: string;\n    whenToUse?: string;\n    phases?: WorkflowPhase[];\n}',
   },
@@ -13179,6 +13213,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkflowStopReason',
     declaration: 'export type WorkflowStopReason = \'completed\' | \'cancelled\' | \'error\';',
+  },
+  {
+    name: 'WorkflowSubPluginView',
+    declaration: 'export interface WorkflowSubPluginView {\n    workflowId: string;\n    slug: string;\n    name: string;\n    version: number;\n    enabled: boolean;\n    exposure: WorkflowExposureMode;\n    allowSubworkflow: boolean;\n    revision: number;\n    updatedAt: string;\n    native: boolean;\n    directTool?: string;\n    ready: boolean;\n    missingActions: string[];\n    unavailableActions: string[];\n    maxSideEffect: \'read\' | \'write\';\n}',
   },
   {
     name: 'WorkflowTemplate',

@@ -24,6 +24,9 @@
 .section:last-child { margin-bottom: 0; }
 .section h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 14px; color: var(--dsw-alias-label-primary); font-size: 12px; font-weight: 600; }
 .section h4 svg { color: var(--dsw-alias-label-tertiary); width: 14px; height: 14px; }
+.dataConfig > summary { color: var(--dsw-alias-label-primary); cursor: pointer; font-size: 12px; font-weight: 600; }
+.dataConfig[open] > summary { margin-bottom: 14px; }
+textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .field { display: flex; flex-direction: column; gap: 7px; min-width: 0; margin-bottom: 12px; font-size: 12px; }
 .field:last-child { margin-bottom: 0; }
 .field > span:first-child { color: var(--dsw-alias-label-secondary); }

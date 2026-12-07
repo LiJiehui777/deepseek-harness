@@ -24,7 +24,7 @@ it('pins model-visible schemas, rejects missing identity and unknown fields, and
     await ctx.plugin(Tools)
     await ctx.plugin(NativeExecutor)
     const fiber = ctx.plugin({ name: 'workflow-tools-test', inject: ['tools'], apply(scope: Context) {
-      registerWorkflowTools(scope, { templates: invoked, selection: () => null, start: invoked, detail: invoked, cancel: invoked })
+      registerWorkflowTools(scope, { publications: () => [], selection: () => null, start: invoked, detail: invoked, cancel: invoked })
     } })
     await fiber.await()
     await expect(JSON.stringify(ctx.tools.getAll().map(tool => projectToolSchema(tool, false)), null, 2)).toMatchFileSnapshot(join(import.meta.dirname, 'expected/workflow-tools.expected.json'))
@@ -59,7 +59,7 @@ it('requires the manually selected version at the executor even without the prom
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(Tools)
     await ctx.plugin(NativeExecutor)
-    registerWorkflowTools(ctx, { templates: () => Promise.resolve([]), selection: () => selection, start,
+    registerWorkflowTools(ctx, { publications: () => [], selection: () => selection, start,
       detail: () => Promise.resolve(run), cancel: () => Promise.resolve(run) })
     const request = { agent, name: 'business_workflow_start', arguments: { workflowId: 'published', version: 1, inputs: {} },
       callId: brandString<ToolCallId>('start'), signal: new AbortController().signal }

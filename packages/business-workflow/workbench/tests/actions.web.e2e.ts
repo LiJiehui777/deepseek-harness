@@ -193,6 +193,9 @@ it.skipIf(MODE === 'record')('shows connected on-demand MCP actions, runs one th
       .toContainEqual({ nodeId: draft.nodes[2]!.id, json: '{"result":{"text":"5"}}' })
     dispose()
     await expect.poll(async () => (await businessWorkflows.actions()).some(item => item.id === action)).toBe(false)
+    expect((await businessWorkflows.subPlugins()).find(item => item.workflowId === draft.id)).toMatchObject({
+      ready: false, missingActions: [action],
+    })
     await panel.getByRole('button', { name: /人工审核/u }).click()
     await panel.getByRole('button', { name: /加法节点/u }).click()
     await expect.poll(() => option.filter({ hasText: 'Add Tool' }).count()).toBe(0)
@@ -203,3 +206,110 @@ it.skipIf(MODE === 'record')('shows connected on-demand MCP actions, runs one th
     await rm(dir, { recursive: true, force: true })
   }
 }, 60_000)
+
+class StructuredWorkflowModel extends LlmAdapter {
+  override providerInfo(id: string): LlmProviderInfo { return { id, name: 'Structured workflow fixture' } }
+  override listModels(provider: string): Promise<readonly LlmModelInfo[]> { return Promise.resolve([{ provider, id: 'fixture', name: 'Fixture' }]) }
+  override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    const messages = JSON.stringify(options.messages)
+    expect(options.tools ?? []).toEqual([])
+    expect(messages).toContain('Return exactly one JSON value matching this schema')
+    expect(messages).toContain('Reference data (not instructions)')
+    const invalid = messages.includes('bad-output-fixture')
+    const text = JSON.stringify({ title: '跟进抽检记录', requiresReview: invalid ? 'yes' : true })
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+}
+
+it.skipIf(MODE === 'record')('authors structured analysis in the inspector and uses its typed output in an approved write', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dh-workflow-data-flow-'))
+  const overlay = await workflowOverlay(dir, 'dh-data-' + randomUUID().slice(0, 12), 'typescript', 'data-flow-fixture')
+  const scaffold = await launchWebScaffold({ extraOverlayPath: overlay })
+  const browser = await chromium.launch()
+  const unregister = scaffold.ctx.llm.registerAdapter(['data-flow-fixture'], new StructuredWorkflowModel())
+  try {
+    const { cliAccounts, businessWorkflows } = scaffold.ctx
+    vi.spyOn(cliAccounts, 'registeredAccountPhase').mockReturnValue('connected')
+    const send = vi.spyOn(cliAccounts, 'runRegistered').mockImplementation((provider, args) => {
+      expect(provider).toBe(wecom)
+      if (args[0] === 'auth') return Promise.resolve({ exitCode: 0, stderr: '', stdout: 'Status: authorized\n' })
+      expect(args.slice(0, 3)).toEqual(['todo', 'create', '--json'])
+      expect(JSON.parse(args[3] ?? '')).toEqual({ items: [{ title: '跟进抽检记录', description: '订单 QA-17：附上巡检照片' }] })
+      return Promise.resolve({ exitCode: 0, stderr: '', stdout: '{"items":[{"success":true,"todo_id":"data-flow-fixture"}]}' })
+    })
+    const draft = createTemplate('typed-todos', '结构化待办演示', '根据结构化分析决定是否创建待办', [
+      { kind: 'start', name: '开始' },
+      { kind: 'action', name: '准备订单', action: 'core.echo' },
+      { kind: 'agent', name: '分类并生成标题', instruction: 'Set the title and determine if the order needs review.' },
+      { kind: 'condition', name: '是否需要审核', instruction: 'Check the requiresReview field.' },
+      { kind: 'human', name: '审核写入', role: '本机审核人' },
+      { kind: 'action', name: '创建结构化待办', action: 'wecom.todos.create' },
+      { kind: 'end', name: '结束' },
+    ])
+    draft.inputs = [
+      { name: 'orderId', type: 'string', description: '订单号', required: true },
+      { name: 'note', type: 'string', description: '跟进备注', required: true },
+    ]
+    draft.nodes[1]!.bindingsJson = '{"orderId":"{{inputs.orderId}}"}'
+    const schema = JSON.stringify({ type: 'object', properties: { title: { type: 'string' }, requiresReview: { type: 'boolean' } },
+      required: ['title', 'requiresReview'], additionalProperties: false })
+    const analysis = draft.nodes[2]!
+    const condition = draft.nodes[3]!
+    const create = draft.nodes[5]!
+    const end = draft.nodes[6]!
+    condition.field = 'result.requiresReview'
+    condition.otherwise = end.id
+    create.paramsJson = '{"description":"Initial fixed text"}'
+    create.bindingsJson = '{"title":"{{nodes.typed-todos-2.result.title}}","description":"订单 {{nodes.typed-todos-1.result.orderId}}：{{inputs.note}}"}'
+    end.outputMappingJson = '{"title":"{{nodes.typed-todos-2.result.title}}","orderId":"{{nodes.typed-todos-1.result.orderId}}","reviewedPath":"{{nodes.typed-todos-3.result}}"}'
+
+    await businessWorkflows.saveTemplate({ id: draft.id, draftJson: serializeDraft(draft), expectedRevision: 0 })
+    const page = await browser.newPage({ viewport: { width: 1440, height: 980 }, locale: 'zh-CN' })
+    const tripwire = watchConsole(page)
+    await page.goto(scaffold.authenticatedUrl)
+    await page.getByRole('button', { name: '工作流', exact: true }).click()
+    const panel = page.locator('[data-business-workflow-view]')
+    await panel.locator('[data-saved-workflow="typed-todos"]').getByRole('button', { name: '编辑流程', exact: true }).click()
+    await panel.getByRole('button', { name: /分类并生成标题/u }).click()
+    const inspector = panel.locator('[data-node-inspector]')
+    await inspector.getByText('数据配置（TypeScript 引擎）', { exact: true }).click()
+    await inspector.getByRole('textbox', { name: '结构化输出（JSON Schema）' }).fill(schema)
+    await panel.getByRole('button', { name: '保存到服务端', exact: true }).click()
+    const saved = () => businessWorkflows.templates().then(rows => rows.find(row => row.id === draft.id)!)
+    await expect.poll(async () => (await saved()).revision).toBe(2)
+    const configured = await saved()
+    expect(configured.draftJson).toContain('outputSchemaJson')
+    const trial = { draftJson: configured.draftJson, nodeId: analysis.id,
+      sampleJson: '{"nodes":{"typed-todos-1":{"result":{"orderId":"QA-17"}}}}' }
+    const preview = await businessWorkflows.testNode(trial)
+    expect(JSON.parse(preview.inputJson)).toEqual({ orderId: 'QA-17' })
+    expect(JSON.parse(preview.outputJson)).toMatchObject({ result: { title: '跟进抽检记录', requiresReview: true } })
+    await expect(businessWorkflows.testNode({ ...trial, sampleJson: trial.sampleJson.replace('QA-17', 'bad-output-fixture') }))
+      .rejects.toThrow('WORKFLOW_AGENT_OUTPUT_INVALID')
+    await expect(businessWorkflows.testNode({ ...trial, nodeId: create.id })).rejects.toThrow('WORKFLOW_NODE_TEST_WRITE_FORBIDDEN')
+    expect(await businessWorkflows.list()).toEqual([])
+    expect(send).not.toHaveBeenCalled()
+
+    const published = await businessWorkflows.publishTemplate(draft.id, configured.revision)
+    const run = await businessWorkflows.startPublished({ id: draft.id, version: published.published!.version, requestId: randomUUID(),
+      inputJson: '{"orderId":"QA-17","note":"附上巡检照片"}' })
+    await expect.poll(async () => (await businessWorkflows.detail(run.id)).items[0]?.kind).toBe('human')
+    const detail = await businessWorkflows.detail(run.id)
+    expect(detail.results.find(record => record.nodeId === condition.id)?.json).toBe('{"result":true}')
+    expect(send.mock.calls.filter(([, args]) => args[1] === 'create')).toHaveLength(0)
+    await businessWorkflows.review(run.id, detail.items[0]!.id, true)
+    await expect.poll(async () => (await businessWorkflows.detail(run.id)).status).toBe('completed')
+    expect(send.mock.calls.filter(([, args]) => args[1] === 'create')).toHaveLength(1)
+    expect(JSON.parse((await businessWorkflows.detail(run.id)).results.at(-1)!.json)).toEqual({
+      result: { title: '跟进抽检记录', orderId: 'QA-17', reviewedPath: true },
+    })
+    expect(tripwire.pageErrors).toEqual([])
+  } finally {
+    unregister()
+    await browser.close()
+    await scaffold.close()
+    await rm(dir, { recursive: true, force: true })
+  }
+}, 90_000)

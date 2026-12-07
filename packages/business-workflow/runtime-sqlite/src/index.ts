@@ -1,12 +1,17 @@
 /** Persistent single-cursor business runs with concurrent, event-scheduled execution across instances. */
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { resolveBinding, workflowGraphSchema } from '@deepseek-ai/dsh-business-workflow-core'
-import type { ExecutableWorkflowNode, WorkflowGraphV2, WorkflowNodeV2, WorkflowSideEffect } from '@deepseek-ai/dsh-business-workflow-core'
+import { evaluateMapping, matchesWorkflowCondition, resolveNodeInput, subworkflowActionPrefix, workflowGraphSchema } from '@deepseek-ai/dsh-business-workflow-core'
+import type { ExecutableWorkflowNode, WorkflowGraphV2, WorkflowNodeV2, WorkflowSideEffect, WorkflowValues } from '@deepseek-ai/dsh-business-workflow-core'
 import { DomainError } from '@deepseek-ai/dsh-storage-domain'
 import type { Domain, DomainSpec, KvTable } from '@deepseek-ai/dsh-storage-domain'
 
 const boundJson = z.string().max(262144)
+const subworkflowSchema = z.object({
+  name: z.string(), draftJson: boundJson, workflowId: z.string(), workflowVersion: z.number().int().positive(),
+  graph: workflowGraphSchema, sideEffect: z.enum(['read', 'write']),
+}).strict()
+const subworkflowsSchema = z.record(z.string().regex(/^subworkflow\.[a-z][a-z0-9_]{1,47}$/u), subworkflowSchema)
 const checkpointSchema = z.enum(['ready', 'executing', 'waiting', 'failed', 'completed', 'canceled'])
 const runSchema = z.object({
   id: z.string().regex(/^ts-[0-9a-f]{64}$/u),
@@ -26,6 +31,12 @@ const runSchema = z.object({
   replayOnRestart: z.boolean().optional(),
   attempts: z.record(z.string(), z.number().int().nonnegative()).optional(),
   uncertainStep: z.boolean().optional(),
+  parentRunId: z.string().optional(),
+  depth: z.number().int().nonnegative().optional(),
+  childRunId: z.string().optional(),
+  childFailureReceipt: z.string().optional(),
+  childRetryable: z.boolean().optional(),
+  subworkflows: subworkflowsSchema.optional(),
   nodeId: z.string(),
   error: z.string(),
   completed: z.array(z.string()).max(64),
@@ -37,6 +48,8 @@ export const workflowRuntimeDomain = { name: 'business_workflow_runtime', versio
   tables: { runs: { valueSchema: runSchema } } } as const satisfies DomainSpec
 
 export type WorkflowCheckpoint = z.infer<typeof runSchema>
+/** One child definition pinned by a root run before it is accepted. */
+export type NativeSubworkflow = z.infer<typeof subworkflowSchema>
 
 /** Work submitted through a trusted, already authorized caller. */
 export interface NativeWorkflowStart {
@@ -48,7 +61,14 @@ export interface NativeWorkflowStart {
   workflowId: string
   workflowVersion: number
   graph: WorkflowGraphV2
+  subworkflows?: Record<string, NativeSubworkflow> | undefined
 }
+
+interface ChildStart extends NativeWorkflowStart {
+  parentRunId: string
+  depth: number
+}
+
 
 /** The trusted identity of one node attempt and its stable step identity. */
 export interface WorkflowStepAttempt {
@@ -68,6 +88,8 @@ export interface NativeWorkflowOptions {
   canReplayAction?(action: string): boolean
   actionSideEffect?(action: string): WorkflowSideEffect | undefined
   requireHumanBeforeWrite?: boolean
+  maxSubworkflowDepth?: number
+  childInput?(definition: NativeSubworkflow, value: unknown): string
   execute(node: ExecutableWorkflowNode, input: unknown, signal: AbortSignal, attempt: WorkflowStepAttempt): Promise<unknown>
   onStorageFailure(): void
 }
@@ -94,7 +116,7 @@ function attemptOf(run: WorkflowCheckpoint): number {
 
 /** Whether this failed step can be retried with its current receipt. */
 export function canRetryStep(run: WorkflowCheckpoint): boolean {
-  if (run.state !== 'failed') return false
+  if (run.state !== 'failed' || run.childRetryable === false) return false
   const node = currentNode(run)
   return node?.kind === 'action' || node?.kind === 'agent' || node?.kind === 'condition'
 }
@@ -108,12 +130,16 @@ export function currentNode(run: WorkflowCheckpoint): WorkflowNodeV2 | undefined
   return run.graph.nodes.find(node => node.id === run.nodeId)
 }
 
+function checkpointValues(run: WorkflowCheckpoint): WorkflowValues {
+  return { inputs: JSON.parse(run.inputJson) as unknown, output(nodeId) {
+    const saved = run.results.find(result => result.nodeId === nodeId)
+    return saved === undefined ? undefined : JSON.parse(saved.json) as unknown
+  } }
+}
+
 /** Read the exact input seen by a node from the same snapshot that owns its gate. */
 export function nodeInput(run: WorkflowCheckpoint, node: Extract<WorkflowNodeV2, { input: unknown }>): unknown {
-  return resolveBinding(node.input, JSON.parse(run.inputJson) as unknown, (source) => {
-    const saved = run.results.find(result => result.nodeId === source)
-    return saved === undefined ? undefined : JSON.parse(saved.json) as unknown
-  })
+  return resolveNodeInput(node, checkpointValues(run))
 }
 
 function nextNode(graph: WorkflowGraphV2, source: string, on: 'next' | 'true' | 'false'): string {
@@ -136,12 +162,12 @@ function advance(run: WorkflowCheckpoint, value: unknown, on: 'next' | 'true' | 
   const next = currentNode({ ...run, nodeId })
   if (!next) throw new Error('WORKFLOW_ACTIVITY_UNKNOWN')
   const waiting = next.kind === 'human' || next.kind === 'wait'
-  return { ...run, state: waiting ? 'waiting' : 'ready', nodeId, replayOnRestart: undefined, uncertainStep: undefined,
+  return { ...run, state: waiting ? 'waiting' : 'ready', nodeId, error: '', replayOnRestart: undefined, uncertainStep: undefined,
+    childRunId: undefined, childFailureReceipt: undefined, childRetryable: undefined,
     waitingSince: waiting ? new Date().toISOString() : undefined,
     results: withResult(run, value), completed: [...run.completed, run.nodeId] }
 }
 
-function isRunnable(run: WorkflowCheckpoint): boolean { return run.state === 'ready' || run.state === 'executing' }
 function isTerminal(run: WorkflowCheckpoint): boolean { return run.state === 'completed' || run.state === 'canceled' }
 class StaleCheckpoint extends Error {}
 
@@ -172,7 +198,7 @@ export class SqliteWorkflowRuntime {
   constructor(private readonly domain: Domain<typeof workflowRuntimeDomain>, private readonly options: NativeWorkflowOptions) {
     this.table = domain.table('runs')
     for (const [id, run] of this.table.entries()) {
-      if (run.tenantId === options.tenantId && isRunnable(run)) this.ready.add(id)
+      if (run.tenantId === options.tenantId && this.needsStep(run)) this.ready.add(id)
     }
     this.schedule()
   }
@@ -195,7 +221,7 @@ export class SqliteWorkflowRuntime {
   async start(request: NativeWorkflowStart, signal: AbortSignal): Promise<WorkflowCheckpoint> {
     this.assertAccepting()
     signal.throwIfAborted()
-    const id = 'ts-' + createHash('sha256').update(JSON.stringify([this.options.tenantId, request.requestId])).digest('hex')
+    const id = 'ts-' + digest([this.options.tenantId, request.requestId])
     const existing = this.table.get(id) ?? await this.createOnce(id, request)
     if (existing.draftJson !== request.draftJson || existing.inputJson !== request.inputJson
       || existing.ownerSessionId !== request.ownerSessionId || existing.workflowId !== request.workflowId
@@ -203,7 +229,7 @@ export class SqliteWorkflowRuntime {
     return existing
   }
 
-  private createOnce(id: string, request: NativeWorkflowStart): Promise<WorkflowCheckpoint> {
+  private createOnce(id: string, request: NativeWorkflowStart | ChildStart): Promise<WorkflowCheckpoint> {
     const existing = this.starts.get(id)
     if (existing) return existing
     const start = request.graph.nodes.find(node => node.kind === 'start')
@@ -211,10 +237,12 @@ export class SqliteWorkflowRuntime {
     const seed = { id, tenantId: this.options.tenantId, name: request.name, draftJson: request.draftJson,
       inputJson: request.inputJson, ownerSessionId: request.ownerSessionId, workflowId: request.workflowId,
       workflowVersion: request.workflowVersion, graph: request.graph, startedAt: new Date().toISOString(),
+      ...('parentRunId' in request ? { parentRunId: request.parentRunId, depth: request.depth } : {}),
+      ...(request.subworkflows === undefined ? {} : { subworkflows: request.subworkflows }),
       endedAt: '', revision: 0, state: 'ready' as const, nodeId: start.id, error: '', completed: [], results: [] }
     const run = advance(seed, { result: JSON.parse(request.inputJson) as unknown })
     const pending = this.table.put(id, run).then(() => {
-      this.enqueue(run)
+      this.changed(run)
       return run
     }).finally(() => { this.starts.delete(id) })
     this.starts.set(id, pending)
@@ -227,7 +255,7 @@ export class SqliteWorkflowRuntime {
     this.detail(id)
     const updated = await this.table.update(id, (run) => {
       const node = currentNode(run)
-      if (run.state !== 'waiting' || node?.kind !== kind || gateId(run) !== receipt) {
+      if (run.state !== 'waiting' || node?.kind !== kind || gateId(run) !== receipt || !this.ancestors(run)) {
         throw new Error(kind === 'human' ? 'CURRENT_HUMAN_TASK_REQUIRED' : 'CURRENT_WAIT_REQUIRED')
       }
       if (!approved) return { ...run, state: 'canceled', endedAt: new Date().toISOString(), revision: run.revision + 1 }
@@ -239,8 +267,8 @@ export class SqliteWorkflowRuntime {
       }
       return { ...next, revision: run.revision + 1 }
     })
+    this.changed(updated)
     if (updated.state === 'failed') throw new Error(updated.error)
-    this.enqueue(updated)
     return updated
   }
 
@@ -253,28 +281,52 @@ export class SqliteWorkflowRuntime {
    */
   async retryStep(id: string, receipt: string, confirmUncertain = false): Promise<WorkflowCheckpoint> {
     this.assertAccepting()
-    this.detail(id)
-    const updated = await this.table.update(id, (run) => {
-      if (!canRetryStep(run) || gateId(run) !== receipt) throw new Error('WORKFLOW_RETRY_NOT_CURRENT')
-      if (run.uncertainStep && !confirmUncertain) throw new Error('WORKFLOW_UNCERTAIN_CONFIRMATION_REQUIRED')
-      return { ...run, state: 'ready', error: '', uncertainStep: undefined, replayOnRestart: undefined,
-        attempts: { ...run.attempts, [run.nodeId]: attemptOf(run) + 1 }, revision: run.revision + 1 }
+    const run = this.detail(id)
+    this.assertRetry(run, receipt, confirmUncertain)
+    if (run.childRunId && run.error === 'WORKFLOW_SUBWORKFLOW_FAILED') {
+      const child = this.linkedChild(run)
+      if (!child || child.state !== 'failed' || gateId(child) !== run.childFailureReceipt) throw new Error('WORKFLOW_RETRY_NOT_CURRENT')
+      // Retry the exact failed child step. Earlier work inside that child stays committed.
+      await this.retryStep(child.id, gateId(child), confirmUncertain)
+      return this.detail(id)
+    }
+    const updated = await this.table.update(id, (current) => {
+      this.assertRetry(current, receipt, confirmUncertain)
+      const child = this.linkedChild(current)
+      if (child && child.state !== 'canceled') throw new Error('WORKFLOW_RETRY_NOT_CURRENT')
+      return { ...current, state: 'ready', error: '', uncertainStep: undefined, replayOnRestart: undefined,
+        childRunId: undefined, childFailureReceipt: undefined, childRetryable: undefined,
+        attempts: { ...current.attempts, [current.nodeId]: attemptOf(current) + 1 }, revision: current.revision + 1 }
     })
-    this.enqueue(updated)
+    this.changed(updated)
     return updated
   }
 
-  /** Cancel a run before awaiting in-flight work, so callbacks cannot commit later results. */
+  private assertRetry(run: WorkflowCheckpoint, receipt: string, confirmUncertain: boolean): void {
+    if (!canRetryStep(run) || gateId(run) !== receipt || !this.ancestors(run)) throw new Error('WORKFLOW_RETRY_NOT_CURRENT')
+    if (run.uncertainStep && !confirmUncertain) throw new Error('WORKFLOW_UNCERTAIN_CONFIRMATION_REQUIRED')
+  }
+
+  /** Cancel the durable branch and drain any in-flight operation before cascading to its child. */
   async cancel(id: string): Promise<WorkflowCheckpoint> {
     this.assertAccepting()
+    this.detail(id)
+    return this.cancelBranch(id, new Set())
+  }
+
+  private async cancelBranch(id: string, visited: Set<string>): Promise<WorkflowCheckpoint> {
     const current = this.detail(id)
-    if (isTerminal(current)) return current
-    const updated = await this.table.update(id, run => isTerminal(run) ? run
+    if (visited.has(id) || current.state === 'completed') return current
+    visited.add(id)
+    const updated = current.state === 'canceled' ? current : await this.table.update(id, run => isTerminal(run) ? run
       : { ...run, state: 'canceled', endedAt: new Date().toISOString(), revision: run.revision + 1 })
     this.ready.delete(id)
     const active = this.active.get(id)
     active?.cancel.abort()
     await active?.done
+    const child = this.linkedChild(updated)
+    if (child) await this.cancelBranch(child.id, visited)
+    this.changed(updated)
     return updated
   }
 
@@ -289,10 +341,58 @@ export class SqliteWorkflowRuntime {
     if (!this.healthy) throw new Error('WORKFLOW_RUNTIME_UNAVAILABLE')
   }
 
+  private linkedChild(run: WorkflowCheckpoint): WorkflowCheckpoint | undefined {
+    if (!run.childRunId) return undefined
+    const child = this.table.get(run.childRunId)
+    return child && child.parentRunId === run.id && child.tenantId === run.tenantId && child.ownerSessionId === run.ownerSessionId
+      ? child : undefined
+  }
+
+  private ancestors(run: WorkflowCheckpoint): WorkflowCheckpoint | undefined {
+    let cursor = run
+    const seen = new Set([run.id])
+    while (cursor.parentRunId) {
+      if (seen.has(cursor.parentRunId)) return undefined
+      const parent = this.table.get(cursor.parentRunId)
+      if (!parent || isTerminal(parent) || parent.childRunId !== cursor.id || parent.tenantId !== run.tenantId
+        || parent.ownerSessionId !== run.ownerSessionId || (parent.depth ?? 0) + 1 !== cursor.depth) return undefined
+      seen.add(parent.id)
+      cursor = parent
+    }
+    return cursor
+  }
+
+  private needsStep(run: WorkflowCheckpoint): boolean {
+    if (isTerminal(run)) return false
+    if (run.state === 'ready' || run.state === 'executing') return true
+    if (run.parentRunId && !this.ancestors(run)) return true
+    if (!run.childRunId) return false
+    const child = this.linkedChild(run)
+    if (!child) return run.state === 'waiting'
+    if (child.state === 'completed') return run.state === 'waiting' || run.error === 'WORKFLOW_SUBWORKFLOW_FAILED'
+    if (child.state === 'failed' || child.state === 'canceled') {
+      return run.state === 'waiting'
+        || (run.childFailureReceipt !== undefined && run.childFailureReceipt !== gateId(child))
+    }
+    return run.state === 'failed' && (run.error === 'WORKFLOW_SUBWORKFLOW_FAILED' || run.error === 'WORKFLOW_SUBWORKFLOW_CANCELED')
+  }
+
   private enqueue(run: WorkflowCheckpoint): void {
-    if (!isRunnable(run)) return
+    if (!this.needsStep(run)) return
     this.ready.add(run.id)
     this.schedule()
+  }
+
+  private changed(run: WorkflowCheckpoint): void {
+    this.enqueue(run)
+    if (run.parentRunId) {
+      const parent = this.table.get(run.parentRunId)
+      if (parent && this.linkedChild(parent)?.id === run.id) this.enqueue(parent)
+    }
+    if (run.state === 'canceled') {
+      const child = this.linkedChild(run)
+      if (child) this.enqueue(child)
+    }
   }
 
   private schedule(): void {
@@ -308,11 +408,11 @@ export class SqliteWorkflowRuntime {
         let run: WorkflowCheckpoint | undefined
         try {
           run = this.table.get(id)
+          if (!run || !this.needsStep(run)) continue
         } catch {
           this.failStorage()
           return
         }
-        if (!run || !isRunnable(run)) continue
         const cancel = new AbortController()
         const signal = AbortSignal.any([this.lifetime.signal, cancel.signal])
         const done = this.step(run, signal).finally(() => {
@@ -334,15 +434,68 @@ export class SqliteWorkflowRuntime {
   private async commit(run: WorkflowCheckpoint, next: WorkflowCheckpoint): Promise<WorkflowCheckpoint | undefined> {
     // Evaluate graph transitions before calling the storage backend. The update callback only checks the revision.
     try {
-      return await this.table.update(run.id, (current) => {
+      const updated = await this.table.update(run.id, (current) => {
         if (current.revision !== run.revision) throw new StaleCheckpoint()
         return { ...next, revision: current.revision + 1 }
       })
+      this.changed(updated)
+      return updated
     } catch (error) {
       if (!(error instanceof StaleCheckpoint) && !(error instanceof DomainError && error.code === 'missing-key')) {
         this.failStorage()
       }
       return undefined
+    }
+  }
+
+  private assertWriteReviewed(run: WorkflowCheckpoint): void {
+    if ((run.graph.requireHumanBeforeWrite !== false || this.options.requireHumanBeforeWrite !== false) && !reviewed(run)) {
+      throw new Error('WORKFLOW_WRITE_APPROVAL_REQUIRED')
+    }
+  }
+
+  private async enterChild(run: WorkflowCheckpoint, node: Extract<WorkflowNodeV2, { kind: 'action' }>,
+    root: WorkflowCheckpoint): Promise<void> {
+    const definitions = root.subworkflows
+    const definition = definitions && Object.hasOwn(definitions, node.action) ? definitions[node.action] : undefined
+    if (!definition || !this.options.childInput) throw new Error('WORKFLOW_SUBWORKFLOW_UNAVAILABLE')
+    if (node.sideEffect !== definition.sideEffect) throw new Error('WORKFLOW_ACTION_POLICY_CHANGED')
+    if (definition.sideEffect === 'write') this.assertWriteReviewed(run)
+    const depth = (run.depth ?? 0) + 1
+    if (depth > (this.options.maxSubworkflowDepth ?? 3)) throw new Error('WORKFLOW_SUBWORKFLOW_DEPTH')
+    if (!run.childRunId) {
+      const id = 'ts-' + digest([run.id, node.id, attemptOf(run)])
+      // Persist the intent before creating the child. Restart repeats admission with the same id.
+      await this.commit(run, { ...run, state: 'waiting', childRunId: id, waitingSince: new Date().toISOString() })
+      return
+    }
+    const child = this.linkedChild(run)
+    if (!child) {
+      if (this.table.get(run.childRunId)) throw new Error('WORKFLOW_SUBWORKFLOW_LINK_INVALID')
+      const input = nodeInput(run, node)
+      const inputJson = this.options.childInput(definition, input)
+      await this.createOnce(run.childRunId, { ...definition, inputJson, parentRunId: run.id, depth,
+        ownerSessionId: run.ownerSessionId, requestId: run.childRunId })
+      return
+    }
+    if (child.state === 'completed') {
+      const explicit = child.results.findLast(({ nodeId }) => child.graph.nodes.some(item => item.id === nodeId
+        && item.kind === 'end' && item.outputMappingJson !== undefined))
+      const business = child.results.findLast(({ nodeId }) => child.graph.nodes.some(item => item.id === nodeId
+        && (item.kind === 'agent' || item.kind === 'action')))
+      const result = explicit ?? business ?? child.results.at(-1)
+      await this.commit(run, advance(run, result ? JSON.parse(result.json) as unknown : { result: null }))
+      return
+    }
+    if (child.state === 'failed' || child.state === 'canceled') {
+      const interrupted = child.uncertainStep || (child.state === 'canceled' && definition.sideEffect === 'write')
+      const error = child.state === 'failed' ? 'WORKFLOW_SUBWORKFLOW_FAILED' : 'WORKFLOW_SUBWORKFLOW_CANCELED'
+      await this.commit(run, { ...failed(run, error, interrupted), childFailureReceipt: gateId(child),
+        childRetryable: child.state === 'canceled' || canRetryStep(child) })
+      return
+    }
+    if (run.state === 'failed') {
+      await this.commit(run, { ...run, state: 'waiting', error: '', uncertainStep: undefined, childFailureReceipt: undefined, childRetryable: undefined })
     }
   }
 
@@ -352,8 +505,17 @@ export class SqliteWorkflowRuntime {
     let writeDispatched = false
     try {
       signal.throwIfAborted()
+      const root = this.ancestors(run)
+      if (!root) {
+        await this.commit(run, { ...run, state: 'canceled', endedAt: new Date().toISOString() })
+        return
+      }
       const node = currentNode(run)
       if (!node || node.kind === 'start' || run.completed.includes(run.nodeId)) throw new Error('WORKFLOW_ACTIVITY_UNKNOWN')
+      if (node.kind === 'action' && node.action.startsWith(subworkflowActionPrefix)) {
+        await this.enterChild(run, node, root)
+        return
+      }
       const liveEffect = node.kind === 'action' ? this.options.actionSideEffect?.(node.action) : undefined
       const write = node.kind === 'action' && (node.sideEffect === 'write' || liveEffect === 'write')
       const replay = node.kind === 'condition' || (node.kind === 'action' && !write && this.options.canReplayAction?.(node.action) === true)
@@ -366,8 +528,10 @@ export class SqliteWorkflowRuntime {
         return
       }
       if (node.kind === 'end') {
+        const results = node.outputMappingJson === undefined ? run.results
+          : withResult(run, { result: evaluateMapping(node.outputMappingJson, checkpointValues(run)) })
         await this.commit(run, { ...run, state: 'completed', endedAt: new Date().toISOString(),
-          completed: [...run.completed, node.id] })
+          completed: [...run.completed, node.id], results })
         return
       }
 
@@ -376,9 +540,7 @@ export class SqliteWorkflowRuntime {
           || (liveEffect !== undefined && node.sideEffect !== undefined && liveEffect !== node.sideEffect)) {
           throw new Error('WORKFLOW_ACTION_POLICY_CHANGED')
         }
-        if (write && (run.graph.requireHumanBeforeWrite !== false || this.options.requireHumanBeforeWrite !== false) && !reviewed(run)) {
-          throw new Error('WORKFLOW_WRITE_APPROVAL_REQUIRED')
-        }
+        if (write) this.assertWriteReviewed(run)
       }
       const attempt = attemptOf(run)
       const claimed = await this.commit(run, { ...run, state: 'executing', replayOnRestart: replay,
@@ -386,16 +548,19 @@ export class SqliteWorkflowRuntime {
       if (!claimed) return
       checkpoint = claimed
       signal.throwIfAborted()
+      if (!this.ancestors(claimed)) {
+        await this.commit(claimed, { ...claimed, state: 'canceled', endedAt: new Date().toISOString() })
+        return
+      }
       timeout = AbortSignal.timeout(this.options.stepTimeoutMs)
       const bounded = AbortSignal.any([signal, timeout])
-      const input = node.kind === 'action' && node.paramsJson !== undefined ? JSON.parse(node.paramsJson) as unknown : nodeInput(claimed, node)
+      const input = nodeInput(claimed, node)
       if (input === undefined && (node.kind !== 'condition' || node.operator !== 'exists')) {
         throw new Error('WORKFLOW_INPUT_NOT_AVAILABLE')
       }
       let next: WorkflowCheckpoint
       if (node.kind === 'condition') {
-        const matches = node.operator === 'exists' ? input !== undefined
-          : node.operator === 'eq' ? input === node.expected : input !== node.expected
+        const matches = matchesWorkflowCondition(node, input)
         next = advance(claimed, { result: matches }, matches ? 'true' : 'false')
       } else {
         writeDispatched = write
@@ -406,8 +571,7 @@ export class SqliteWorkflowRuntime {
         next = advance(claimed, output)
       }
       signal.throwIfAborted()
-      const committed = await this.commit(claimed, next)
-      if (committed) this.enqueue(committed)
+      await this.commit(claimed, next)
     } catch (error) {
       if (signal.aborted) return
       await this.commit(checkpoint, failed(checkpoint, timeout?.aborted ? 'WORKFLOW_STEP_TIMED_OUT' : failureCode(error), writeDispatched))

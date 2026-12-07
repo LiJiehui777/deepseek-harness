@@ -54,7 +54,7 @@ export function ConversationReviews({ useSession, useWorkflowReviews, refreshRev
       {inbox && inbox.total > inbox.items.length && <p className={css.caption}>{t('reviewWindow', { count: inbox.items.length })}</p>}
     </section>}
     <ConversationProgress progress={state.progress} busy={state.busy} t={t} closeProgress={closeProgress}
-      refreshReviews={refreshReviews} openReview={openReview} retryProgress={retryProgress} />
+      refreshReviews={refreshReviews} openReview={openReview} openProgress={openProgress} retryProgress={retryProgress} />
     <Modal open={!!selected} onClose={closeReview} title={t('reviewTitle')} closeLabel={t('reviewClose')}
       className={clsx(css.dialog)} contentClassName={clsx(css.content)}
       footer={<>
