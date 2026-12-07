@@ -417,10 +417,6 @@
       name: '@deepseek-ai/dsh-client-ui-brand-ztt'
       disabled: true
 
-    - id: ui-settings-connectors
-      name: '@deepseek-ai/dsh-client-ui-settings-connectors'
-      disabled: true
-
     - id: business-workflow-workbench
       name: '@deepseek-ai/dsh-business-workflow-workbench'
       disabled: true

@@ -31,11 +31,6 @@
     "tests/remote-connection-fixture.ts",
     "tests/home-whale.e2e.ts",
     "tests/host-owned-new-session.e2e.ts",
-    "tests/plugin-management.e2e.ts",
-    "tests/plugin-workspace-search.e2e.ts",
-    "tests/ragflow-connector.e2e.ts",
-    "tests/ragflow-settings.e2e.ts",
-    "tests/ztt-brand.e2e.ts",
     "tests/sidebar-drawer.e2e.ts",
     "tests/sidebar-fullscreen.e2e.ts",
     "tests/session-panel-layout.e2e.ts",
@@ -312,7 +307,6 @@
     "tests/client-isolation.e2e.ts"
   ],
   "references": [
-    { "path": "../../packages/interaction/tool-ragflow-connector" },
     { "path": "../../packages/test-support/session-snapshot" },
     { "path": "../../packages/test-support/loader-smoke" },
     { "path": "../../packages/test-support/llm-replay" },

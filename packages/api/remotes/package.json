@@ -109,7 +109,6 @@
     "@deepseek-ai/dsh-web": "workspace:*",
     "@deepseek-ai/dsh-action-cards": "workspace:*",
     "@deepseek-ai/dsh-plugin-recommendations": "workspace:*",
-    "@deepseek-ai/dsh-tool-ragflow-connector": "workspace:*",
     "@deepseek-ai/dsh-business-workflow-workbench": "workspace:*"
   }
 }
