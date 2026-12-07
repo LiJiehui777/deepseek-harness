@@ -5,7 +5,9 @@ import { Button, Input, IconSettingsOutlineRegular, IconThinkOutlineRegular, Ico
   IconLoadingOutlineRegular, IconPlayOutlineRegular, IconStopFillRegular, IconTrashOutlineRegular, IconCodeOutlineRegular,
   IconChevronDownOutlineRegular, IconLinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { ACTION_IDS } from '../shared/draft.ts'
+import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflow-core'
+import { validActionParams } from '../shared/draft.ts'
+import { actionLabel, stepErrorText } from './locales.ts'
 import type { DraftNode, NodeKind } from '../shared/types.ts'
 import type { WorkbenchKey } from './locales.ts'
 import css from './NodeInspector.module.css'
@@ -13,6 +15,7 @@ import css from './NodeInspector.module.css'
 type Props = {
   node: DraftNode
   nodes: readonly DraftNode[]
+  actionCatalog: readonly WorkflowActionDescriptor[]
   step: number
   t: Translate<WorkbenchKey>
   className?: string | undefined
@@ -37,15 +40,36 @@ function Select({ label, value, onChange, children }: {
   </span></label>
 }
 
+const categories = ['builtin', 'connector', 'mcp', 'subworkflow'] as const
+
+function schemaFields(schema: unknown, prefix = '', depth = 0): Array<{ path: string; type: string }> {
+  if (!schema || typeof schema !== 'object' || depth > 3) return []
+  const { properties, items, type } = schema as Record<string, unknown>
+  if (items && prefix) return schemaFields(items, prefix + '[]', depth + 1)
+  if (properties && typeof properties === 'object') return Object.entries(properties as Record<string, unknown>)
+    .flatMap(([name, child]) => schemaFields(child, prefix ? prefix + '.' + name : name, depth + 1))
+  return prefix ? [{ path: prefix, type: typeof type === 'string' ? type : '' }] : []
+}
+
+function SchemaFields({ label, schema }: { label: string; schema: Record<string, unknown> }) {
+  const fields = schemaFields(schema).slice(0, 40)
+  if (!fields.length && typeof schema.type !== 'string') return null
+  return <details className={css.hint}><summary>{label}</summary>{fields.length
+    ? <ul>{fields.map(({ path, type }) => <li key={path}><code>{path}</code>{type && ` · ${type}`}</li>)}</ul>
+    : <code>{String(schema.type)}</code>}</details>
+}
+
 /** Edit the selected node without publishing or changing accepted instances.
  * @param props - node snapshot, localized labels, and draft-edit callbacks.
  * @returns grouped fields with a deletion control visible independently of body scrolling.
  */
-export function NodeInspector({ node, nodes, step, t, className, onChange, onDelete }: Props) {
+export function NodeInspector({ node, nodes, actionCatalog, step, t, className, onChange, onDelete }: Props) {
   const protectedNode = node.kind === 'start' || node.kind === 'end'
   const targets = nodes.filter(item => item.id !== node.id)
   const targetOptions = <><option value="">{t('none')}</option>
     {targets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</>
+  const selectedAction = actionCatalog.find(action => action.id === node.action)
+  const paramsValid = validActionParams(node.paramsJson)
   const kind = t(node.kind === 'action' ? 'kind.action' : node.kind)
   return <aside className={clsx(css.inspector, className)} aria-label={t('properties')} data-node-inspector data-kind={node.kind}>
     <header className={css.header}>
@@ -62,9 +86,32 @@ export function NodeInspector({ node, nodes, step, t, className, onChange, onDel
       {(node.kind === 'action' || node.kind === 'agent' || node.kind === 'human' || node.kind === 'wait') &&
         <section className={css.section} aria-label={t('inspectorTask')}>
           <h4>{t('inspectorTask')}</h4>
-          {node.kind === 'action' && <Select label={t('action')} value={node.action} onChange={(value) => { onChange({ action: value as DraftNode['action'] }) }}>
-            {ACTION_IDS.map(id => <option key={id} value={id}>{t(`action.${id}`)}</option>)}
-          </Select>}
+          {node.kind === 'action' && <>
+            <Select label={t('action')} value={node.action} onChange={(action) => { onChange({ action, paramsJson: '' }) }}>
+              {!selectedAction && <option value={node.action}>{actionLabel(t, node.action)}</option>}
+              {categories.map((category) => {
+                const group = actionCatalog.filter(action => action.category === category)
+                return group.length > 0 && <optgroup key={category} label={t(`actionCategory.${category}`)}>
+                  {group.map(action => <option key={action.id} value={action.id}>
+                    {actionLabel(t, action.id, action)} · {t(action.sideEffect === 'read' ? 'actionRead' : 'actionWrite')}
+                  </option>)}
+                </optgroup>
+              })}
+            </Select>
+            {!selectedAction && <p className={css.hint}>{t('actionSetup')}</p>}
+            {selectedAction && <>
+              {(!selectedAction.available || selectedAction.sideEffect === 'write') && <p className={css.hint}>
+                {selectedAction.available ? t('actionWrite') :
+                  stepErrorText(t, selectedAction.unavailableReason ?? '') ?? t('actionSetup')}</p>}
+              <label className={css.field}><span>{t('actionParams')}</span>
+                <textarea className={clsx(css.control, css.code)} rows={3} value={node.paramsJson ?? ''}
+                  aria-invalid={!paramsValid} onChange={(event) => { onChange({ paramsJson: event.target.value }) }} />
+              </label>
+              <p className={css.hint}>{t(paramsValid ? 'actionParamsHint' : 'issue.actionParams')}</p>
+              <SchemaFields label={t('actionInputs')} schema={selectedAction.inputSchema} />
+              <SchemaFields label={t('actionOutputs')} schema={selectedAction.outputSchema} />
+            </>}
+          </>}
           {(node.kind === 'agent' || node.kind === 'wait') && <label className={css.field}>
             <span>{t('instruction')}</span><textarea className={clsx(css.control)} rows={node.kind === 'agent' ? 7 : 4}
               value={node.instruction} onChange={(event) => { onChange({ instruction: event.target.value }) }} />

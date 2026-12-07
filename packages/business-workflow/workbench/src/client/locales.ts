@@ -1,7 +1,26 @@
+import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflow-core'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
+
 /** Namespace for the business-workflow editor and local previews. */
 export const NS = 'business-workflow'
 /** Chinese UI and sample-template copy. */
 export const zh = {
+  engineRetryStep: '重试此步骤', retryUncertainTitle: '核对外部写入',
+  retryUncertainBody: '这一步可能已经在外部系统生效。请先核对记录，确认未生效后再重试。',
+  retryVerified: '已核对，确认未生效并重试', retryCancel: '取消',
+  retryWriteApproval: '写入前需要人工审批，请检查工作流的分支',
+  retryPolicyChanged: '该动作的读写权限已变化，请检查后重新发布工作流',
+  actionAuthRequired: '请在连接器页面完成企业微信授权',
+  actionWriteFailed: '创建企微待办失败，请先核对企微中的记录',
+  actionNeedsTypescript: '该动作或参数需要使用 TS 执行引擎',
+  actionRetryStale: '这次失败的记录已变化，请刷新流程状态',
+  actionRetryConfirmation: '请先核对外部系统，再确认重试',
+  actionInputInvalid: '动作参数不符合字段要求',
+  actionLanguage: 'zh', actionRead: '只读', actionWrite: '写入', actionSetup: '打开插件设置检查连接和授权',
+  actionOffline: '当前动作不可用', actionInputs: '输入字段', actionOutputs: '输出字段', actionParams: '固定参数（JSON 对象）',
+  actionParamsHint: '留空时使用下方选择的输入。凭证请在插件设置中配置。',
+  'actionCategory.builtin': '内置', 'actionCategory.connector': '企业连接器', 'actionCategory.mcp': 'MCP', 'actionCategory.subworkflow': '子流程',
+  'issue.actionParams': '动作标识或固定参数无效。请填写 JSON 对象，凭证应在插件设置中配置。',
   progressRegion: '流程进度与审核', progressReview: '需要你审核', progressAnalyzing: '正在分析',
   'progressPhase.running': '正在执行', 'progressPhase.human': '等待审核任务', 'progressPhase.wait': '等待数据回执',
   'progressPhase.settling': '正在整理结果', 'progressPhase.blocked': '需要处理',
@@ -72,6 +91,9 @@ export const zh = {
   instances: '引擎实例', inbox: '人工待办', engineStart: '启动 Flowable 执行',
   engineConnected: 'Flowable {version} 已连接', engineOffline: 'Flowable 未连接',
   engineStateSource: '状态来自 Flowable。刷新页面后可继续查看实例与办理待办。',
+  nativeStart: '启动 TS 执行', nativeConnected: 'TS 引擎已就绪', nativeOffline: 'TS 引擎不可用',
+  nativeScope: '新发布的流程在 DH 本机执行，进度保存在 SQLite。已有 Flowable 实例仍由 Flowable 执行。',
+  nativeStateSource: '可查看本地 TS 实例，以及已连接的 Flowable 实例。',
   refreshEngine: '刷新引擎状态', engineError: '引擎操作失败', emptyInstances: '还没有引擎实例，请在编排页面启动执行。',
   engineInstanceId: '实例编号', engineInputs: '启动参数（JSON 对象）',
   localOperator: '当前由登录此 DH 的本机操作人办理；节点角色为说明，尚未接入企业人员与角色校验。',
@@ -89,6 +111,8 @@ export const zh = {
   wecomUnavailable: '请先在「插件」页启用企业微信官方插件，并扫码授权可读取待办的机器人。',
   wecomReadFailed: '企业微信待办读取失败。请在「插件」页检查机器人授权和待办权限，再重新运行。',
   wecomInvalidResult: '企业微信返回的待办格式无法读取。请检查官方插件版本。',
+  stepInterrupted: 'DH 重启时此步骤被中断，请先核对执行结果',
+  unknownStep: '找不到此实例的当前步骤，请检查原流程和执行记录',
   stepTimedOut: '当前步骤超过执行时限，流程已停止推进。请检查模型响应速度或调整工作流时限，再启动新实例。',
 
   panel: '工作流', subtitle: '配置业务步骤，让系统协作有序进行',
@@ -136,6 +160,22 @@ export const zh = {
 export type WorkbenchKey = keyof typeof zh
 /** English UI copy with exactly the same key domain. */
 export const en: Record<WorkbenchKey, string> = {
+  engineRetryStep: 'Retry this step', retryUncertainTitle: 'Check the external write',
+  retryUncertainBody: 'The write may already have taken effect. Check the external system and confirm that it did not take effect before retrying.',
+  retryVerified: 'Verified no write occurred. Retry', retryCancel: 'Cancel',
+  retryWriteApproval: 'A human review must precede this write. Check the workflow branches.',
+  retryPolicyChanged: 'The action’s read or write policy changed. Review and republish the workflow.',
+  actionAuthRequired: 'Authorize WeCom on the Connectors page',
+  actionWriteFailed: 'Could not create the WeCom todo. Check the records in WeCom first.',
+  actionNeedsTypescript: 'This action or its parameters require the TS engine',
+  actionRetryStale: 'This attempt has changed. Refresh the workflow status.',
+  actionRetryConfirmation: 'Check the external system before confirming a retry',
+  actionInputInvalid: 'Action parameters do not match the required fields',
+  actionLanguage: 'en', actionRead: 'Read only', actionWrite: 'Writes data', actionSetup: 'Check the connection and authorization in Plugins settings',
+  actionOffline: 'This action is unavailable', actionInputs: 'Input fields', actionOutputs: 'Output fields', actionParams: 'Fixed parameters (JSON object)',
+  actionParamsHint: 'Leave empty to use the input selected below. Configure credentials in Plugins settings.',
+  'actionCategory.builtin': 'Built-in', 'actionCategory.connector': 'Enterprise connectors', 'actionCategory.mcp': 'MCP', 'actionCategory.subworkflow': 'Subworkflow',
+  'issue.actionParams': 'Check the action id and enter a JSON object. Configure credentials in Plugins settings.',
   progressRegion: 'Execution progress and review', progressReview: 'Your review is needed', progressAnalyzing: 'Analyzing',
   'progressPhase.running': 'Running', 'progressPhase.human': 'Waiting for review task', 'progressPhase.wait': 'Waiting for data receipt',
   'progressPhase.settling': 'Preparing results', 'progressPhase.blocked': 'Needs attention',
@@ -208,6 +248,9 @@ export const en: Record<WorkbenchKey, string> = {
   instances: 'Engine instances', inbox: 'Human tasks', engineStart: 'Start Flowable execution',
   engineConnected: 'Flowable {version} connected', engineOffline: 'Flowable disconnected',
   engineStateSource: 'State comes from Flowable. Reload to continue viewing instances and handling tasks.',
+  nativeStart: 'Start TS execution', nativeConnected: 'TS engine ready', nativeOffline: 'TS engine unavailable',
+  nativeScope: 'New publications run inside DH and save progress in SQLite. Existing Flowable runs continue there.',
+  nativeStateSource: 'View local TS runs and runs from the connected Flowable engine.',
   refreshEngine: 'Refresh engine state', engineError: 'Engine operation failed', emptyInstances: 'No engine instances. Start execution in the editor.',
   engineInstanceId: 'Instance ID', engineInputs: 'Startup inputs (JSON object)',
   localOperator: 'Tasks are handled by this DH authenticated local operator. Node roles are descriptive; enterprise identity and role checks are not connected.',
@@ -225,6 +268,8 @@ export const en: Record<WorkbenchKey, string> = {
   wecomUnavailable: 'Enable the official WeCom plugin in Plugins and authorize a bot with access to todos.',
   wecomReadFailed: 'WeCom todo reading failed. Check the bot authorization and todo permissions in Plugins, then start a new run.',
   wecomInvalidResult: 'WeCom returned an unreadable todo response. Check the official plugin version.',
+  stepInterrupted: 'The step was interrupted when DH restarted. Check its outcome before taking further action.',
+  unknownStep: 'DH could not find the current step. Check the original workflow and its execution history.',
   stepTimedOut: 'The step exceeded its deadline. Check model latency or adjust the workflow deadline before starting a new run.',
 
   panel: 'Workflows', subtitle: 'Configure business steps and coordinate connected systems',
@@ -266,4 +311,47 @@ export const en: Record<WorkbenchKey, string> = {
   archive: 'Archive reviewed report', qualityRole: 'Report reviewer', copy: '{name} (copy)',
   newNode: 'New {kind} node', defaultCondition: 'Check whether input satisfies the business condition', defaultAgent: 'Analyze the inputs and return findings, evidence, and uncertainties.',
   graph: 'Workflow node canvas', importLabel: 'Choose workflow draft file', runCount: '{count} previews',
+}
+
+const stepErrors: ReadonlyMap<string, WorkbenchKey> = new Map([
+  ['DEMO_TODO_SCENARIO_INVALID', 'demoInvalidScenario'],
+  ['CONNECTOR_NOT_CONFIGURED', 'missingConnector'],
+  ['WECOM_TODOS_UNAVAILABLE', 'wecomUnavailable'],
+  ['WECOM_TODOS_READ_FAILED', 'wecomReadFailed'],
+  ['WECOM_TODOS_AUTH_REQUIRED', 'actionAuthRequired'],
+  ['WECOM_TODOS_WRITE_FAILED', 'actionWriteFailed'],
+  ['WORKFLOW_ACTION_REQUIRES_TYPESCRIPT', 'actionNeedsTypescript'],
+  ['WORKFLOW_RETRY_NOT_CURRENT', 'actionRetryStale'],
+  ['WORKFLOW_UNCERTAIN_CONFIRMATION_REQUIRED', 'actionRetryConfirmation'],
+  ['WORKFLOW_ACTION_INPUT_INVALID', 'actionInputInvalid'],
+  ['WECOM_TODOS_INVALID_RESULT', 'wecomInvalidResult'],
+  ['WORKFLOW_STEP_TIMED_OUT', 'stepTimedOut'],
+  ['WORKFLOW_STEP_INTERRUPTED', 'stepInterrupted'],
+  ['WORKFLOW_ACTIVITY_UNKNOWN', 'unknownStep'],
+  ['WORKFLOW_WRITE_APPROVAL_REQUIRED', 'retryWriteApproval'],
+  ['WORKFLOW_ACTION_POLICY_CHANGED', 'retryPolicyChanged'],
+])
+
+/**
+ * Resolve the operator message for a known engine error code.
+ * @param t - workflow locale translator.
+ * @param code - stable error code saved by the workflow engine.
+ * @returns the localized message, when known.
+ */
+export function stepErrorText(t: Translate<WorkbenchKey>, code: string): string | undefined {
+  const key = stepErrors.get(code)
+  return key ? t(key) : undefined
+}
+
+/**
+ * Resolve an action name from the live catalog or an existing template's label.
+ * @param t - workbench translator.
+ * @param id - action selected in the draft.
+ * @param descriptor - catalog entry, when registered.
+ * @returns a display name which preserves unknown action identifiers.
+ */
+export function actionLabel(t: Translate<WorkbenchKey>, id: string, descriptor?: WorkflowActionDescriptor): string {
+  if (descriptor) return descriptor.title[t('actionLanguage') === 'zh' ? 'zh' : 'en']
+  const key = `action.${id}` as WorkbenchKey
+  return Object.hasOwn(zh, key) ? t(key) : id
 }

@@ -34,6 +34,9 @@ export interface McpManagedServerView {
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
+    /** The connected tools offered to Host workflows changed. @mode parallel */
+    'mcp-manager/tools-changed'(): void | Promise<void>
+
     /**
      * A managed server's connection status or authorization view changed;
      * read `list()` for the current authorization view. Emitted while the

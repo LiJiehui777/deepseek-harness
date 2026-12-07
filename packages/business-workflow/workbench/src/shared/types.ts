@@ -1,12 +1,12 @@
 /** Browser-only draft and preview data; these are not engine execution receipts. */
 export type NodeKind = 'start' | 'action' | 'agent' | 'condition' | 'human' | 'wait' | 'end'
-export type ActionId = 'core.echo' | 'demo.wecom.todos' | 'wecom.todos.list' | 'mes.read' | 'sdcc.read' | 'sdcc.sync' | 'eip.verify' | 'ledger.write' | 'report.read' | 'report.archive'
 export type View = 'flows' | 'editor' | 'instances' | 'inbox' | 'runs' | 'tasks'
 export interface DraftNode {
   id: string
   kind: NodeKind
   name: string
-  action: ActionId
+  action: string
+  paramsJson?: string
   instruction: string
   source: string
   field: string
@@ -30,7 +30,7 @@ export interface WorkflowDraft {
   inputs: WorkflowInputField[]
   nodes: DraftNode[]
 }
-export type IssueCode = 'start' | 'end' | 'target' | 'cycle' | 'unreachable' | 'source' | 'required'
+export type IssueCode = 'start' | 'end' | 'target' | 'cycle' | 'unreachable' | 'source' | 'required' | 'actionParams'
 export interface DraftIssue { code: IssueCode; nodeId: string }
 export type PreviewStatus = 'ready' | 'human' | 'event' | 'completed' | 'rejected' | 'stopped'
 export interface PreviewRun {

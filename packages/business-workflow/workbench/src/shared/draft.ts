@@ -1,19 +1,19 @@
 /** Draft editing and bounded, manual simulation with no model or business-system calls. */
-import type { ActionId, DraftIssue, DraftNode, NodeKind, PreviewDecision, PreviewRun, WorkflowDraft, WorkflowInputField } from './types.ts'
+import { parseActionParams, workflowActionId } from './action-params.ts'
+import type { DraftIssue, DraftNode, NodeKind, PreviewDecision, PreviewRun, WorkflowDraft, WorkflowInputField } from './types.ts'
 
 export const NODE_KINDS: readonly NodeKind[] = ['start', 'action', 'agent', 'condition', 'human', 'wait', 'end']
-export const ACTION_IDS: readonly ActionId[] = ['core.echo', 'demo.wecom.todos', 'wecom.todos.list', 'mes.read', 'sdcc.read', 'sdcc.sync', 'eip.verify', 'ledger.write', 'report.read', 'report.archive']
 
 /** Create a node with explicit empty bindings and a default read action. */
 export function createNode(id: string, kind: NodeKind, name: string): DraftNode {
-  return { id, kind, name, action: 'mes.read', instruction: '', source: '', field: '', role: '', next: '', otherwise: '', operator: 'eq', expected: 'true' }
+  return { id, kind, name, action: kind === 'action' ? 'core.echo' : 'mes.read', instruction: '', source: '', field: '', role: '', next: '', otherwise: '', operator: 'eq', expected: 'true' }
 }
 
 /** Create a connected template; all localized sample names come from the caller. */
 export function createTemplate(id: string, name: string, description: string, steps: Array<{
   kind: NodeKind
   name: string
-  action?: ActionId
+  action?: string
   instruction?: string
   role?: string
 }>): WorkflowDraft {
@@ -54,6 +54,7 @@ export function validateDraft(draft: WorkflowDraft): DraftIssue[] {
     if (!node.name.trim() || (node.kind === 'agent' && !node.instruction.trim())
       || (node.kind === 'human' && !node.role.trim())
       || (node.kind === 'condition' && !node.instruction.trim())) add('required', node.id)
+    if (node.kind === 'action' && (!workflowActionId.test(node.action) || !validActionParams(node.paramsJson))) add('actionParams', node.id)
     const targets = node.kind === 'end' ? [] : [node.next, ...(node.kind === 'condition' ? [node.otherwise] : [])]
     if (targets.some(target => !nodes.has(target))) add('target', node.id)
     if (node.kind === 'end' && (node.next || node.otherwise)) add('target', node.id)
@@ -144,14 +145,18 @@ export function parseDraft(text: string): WorkflowDraft {
   const ids = new Set<string>()
   const nodes = draft.nodes.map((value: unknown): DraftNode => {
     if (!object(value) || typeof value.id !== 'string' || !value.id || value.id.length > 128 || ids.has(value.id)
-      || !NODE_KINDS.includes(value.kind as NodeKind) || !ACTION_IDS.includes(value.action as ActionId)) throw new Error('draft-node')
+      || !NODE_KINDS.includes(value.kind as NodeKind) || typeof value.action !== 'string' || !workflowActionId.test(value.action)) throw new Error('draft-node')
     const fields = ['name', 'instruction', 'source', 'field', 'role', 'next', 'otherwise'] as const
     for (const key of fields) if (typeof value[key] !== 'string' || value[key].length > 4096) throw new Error('draft-node')
     if ((value.name as string).length > 256) throw new Error('draft-node')
     ids.add(value.id)
     if (value.operator !== undefined && (typeof value.operator !== 'string' || !['eq', 'neq', 'exists'].includes(value.operator))) throw new Error('draft-node')
     if (value.expected !== undefined && (typeof value.expected !== 'string' || value.expected.length > 4096)) throw new Error('draft-node')
-    return { id: value.id, kind: value.kind as NodeKind, action: value.action as ActionId,
+    if (value.paramsJson !== undefined && (typeof value.paramsJson !== 'string' || !validActionParams(value.paramsJson))) {
+      throw new Error('WORKFLOW_ACTION_PARAMS_INVALID')
+    }
+    return { id: value.id, kind: value.kind as NodeKind, action: value.action,
+      ...(typeof value.paramsJson === 'string' && value.paramsJson.trim() ? { paramsJson: value.paramsJson } : {}),
       operator: (value.operator ?? 'eq') as DraftNode['operator'], expected: (value.expected ?? 'true'),
       name: value.name as string, instruction: value.instruction as string, source: value.source as string,
       field: value.field as string, role: value.role as string, next: value.next as string, otherwise: value.otherwise as string }
@@ -171,8 +176,19 @@ export function parseDraft(text: string): WorkflowDraft {
   return { id: draft.id, name: draft.name, description: draft.description, inputs, nodes }
 }
 
+/**
+ * Test whether the optional editor text is safe to save or export.
+ * @param text - fixed JSON parameters, if configured.
+ * @returns whether a draft can persist this value.
+ */
+export function validActionParams(text: string | undefined): boolean {
+  try { parseActionParams(text ?? ''); return true }
+  catch { return false }
+}
+
 /** Serialize only draft configuration, excluding preview records, accounts, and credentials. */
 export function serializeDraft(draft: WorkflowDraft): string {
+  if (draft.nodes.some(node => !validActionParams(node.paramsJson))) throw new Error('WORKFLOW_ACTION_PARAMS_INVALID')
   return JSON.stringify({ version: 1, draft }, null, 2)
 }
 

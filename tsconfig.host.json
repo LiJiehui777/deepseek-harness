@@ -362,6 +362,8 @@
     { "path": "./packages/extensions/plugin-recommendations" },
     { "path": "./packages/bundle/plugin-management" },
     { "path": "./packages/interaction/tool-quality-report" },
+    { "path": "./packages/business-workflow/core" },
+    { "path": "./packages/business-workflow/runtime-sqlite" },
     { "path": "./packages/business-workflow/workbench/tsconfig.host.json" },
 
     { "path": "./packages/experimental/client-ui-cot-translation/tsconfig.host.json" },

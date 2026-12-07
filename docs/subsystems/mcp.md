@@ -279,6 +279,12 @@ async cancelAuthorization(name: string, id: McpOAuthAttemptId): Promise<void>
  * @param name - configured or registered OAuth entry; cleanup failure preserves the grant and blocks replacement.
  */
 async signOut(name: string): Promise<void>
+
+/**
+ * Current inline tools available to trusted Host consumers, with exact server keys.
+ * @returns only the enabled entries that own a connected generation.
+ */
+workflowTools(): Array<{ server: string; tool: McpWorkflowTool }>
 ```
 
 Source: [`packages/mcp/mcp-manager/src/index.ts`](../../packages/mcp/mcp-manager/src/index.ts)
@@ -325,6 +331,19 @@ A managed server's connection status or authorization view changed; read `list()
  * @mode parallel
  */
 'mcp-manager/status'(name: string, status: McpManagedServerStatus): void | Promise<void>
+```
+
+Source: [`packages/mcp/mcp-manager/src/types.ts`](../../packages/mcp/mcp-manager/src/types.ts)
+
+<a id="mcp-managertools-changed--parallel"></a>
+
+#### `mcp-manager/tools-changed` — parallel
+
+The connected tools offered to Host workflows changed. @mode parallel
+
+```ts cordis-catalog
+/** The connected tools offered to Host workflows changed. @mode parallel */
+'mcp-manager/tools-changed'(): void | Promise<void>
 ```
 
 Source: [`packages/mcp/mcp-manager/src/types.ts`](../../packages/mcp/mcp-manager/src/types.ts)

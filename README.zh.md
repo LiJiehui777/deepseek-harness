@@ -88,11 +88,13 @@ fi
 ]
 ```
 
+要在增强版试用 TS 工作流引擎，可以加载 TS 覆盖配置。沿用原租户和凭证时，旧 Flowable 实例仍可在工作台办理。启动与切换方式见 [工作台说明](packages/business-workflow/workbench/README.zh.md#use-this-package)。
+
 <a id="start-flowable"></a>
 
 ### 4. 配置并启动 Flowable
 
-工作流真实执行需要 Flowable。首次生成一份本地私有密码文件，容器和 DH 使用同一份密码；已有文件会保留原密码。只体验普通聊天时可跳过本步，直接启动 DH，不必加载引擎密码文件。
+默认增强配置使用 Flowable。首次创建私有密码文件，容器和 DH 使用同一份密码。仅使用普通聊天或新建纯 TS 部署时，可以跳过这一步。
 
 ```bash
 mkdir -p .local/flowable

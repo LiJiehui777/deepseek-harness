@@ -171,3 +171,69 @@ it('shows only completed checkpoints from the pinned run and marks simulated inp
     expect(await f.follows.state(f.owner)).toMatchObject([{ simulated: false }])
   } finally { await f.close() }
 })
+
+it('reopens a native follow without polling or calling the model and wakes from its own checkpoint event', async () => {
+  const first = await fixture()
+  const id = brandString<ProcessId>('ts-' + 'a'.repeat(64))
+  first.state.run.id = id
+  await first.follows.attach(first.owner, first.state.run, new AbortController().signal)
+  const waiting = agentEvents(first.ctx, first.agent).serial('agent/turn-stopping', { turn: 1, signal: new AbortController().signal })
+  await first.close()
+  await waiting
+  expect(first.steer).not.toHaveBeenCalled()
+
+  const second = await fixture(first.pool)
+  second.state.run.id = id
+  vi.useFakeTimers()
+  try {
+    const idle = { ...second.agent, status: 'idle' as const }
+    await agentEvents(second.ctx, idle).serial('agent/created', { source: 'resume' })
+    expect(second.read).toHaveBeenCalledExactlyOnceWith(id)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(second.read).toHaveBeenCalledTimes(1)
+    expect(second.steer).not.toHaveBeenCalled()
+    const change = { domain: 'business_workflow_runtime', table: 'runs', operation: 'put' as const, key: id, value: null }
+    second.ctx.emit('domain/changed', { ...change, key: 'unrelated-run' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(second.read).toHaveBeenCalledTimes(1)
+    second.state.run = { ...second.state.run, status: 'completed', items: [] }
+    second.ctx.emit('domain/changed', change)
+    second.ctx.emit('domain/changed', change)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(second.steer).toHaveBeenCalledTimes(1)
+    expect(second.flush).toHaveBeenCalledTimes(1)
+    expect(second.domain.table('runs').get(id)).toBeUndefined()
+  } finally {
+    vi.useRealTimers()
+    await second.close()
+  }
+})
+
+it('remembers the delivered failure receipt but resumes a completed retry after a Host restart', async () => {
+  const first = await fixture()
+  const id = brandString<ProcessId>('ts-' + 'b'.repeat(64))
+  const receipt = brandString<WorkItemId>('first-failed-attempt')
+  const signal = new AbortController().signal
+  try {
+    first.state.run = { ...first.state.run, id, items: [{ id: receipt, nodeId: 'test-1', name: 'Write', kind: 'action',
+      status: 'failed', error: 'WORKFLOW_STEP_INTERRUPTED', retryable: true, uncertainStep: true }] }
+    await first.follows.attach(first.owner, first.state.run, signal)
+    await agentEvents(first.ctx, first.agent).serial('agent/turn-stopping', { turn: 1, signal })
+    expect(first.steer).toHaveBeenCalledTimes(1)
+    expect(first.domain.table('runs').get(id)?.deliveredFailure).toBe(receipt)
+    expect((await first.follows.state(first.owner))[0]?.phase).toBe('blocked')
+    await agentEvents(first.ctx, first.agent).serial('agent/turn-stopping', { turn: 2, signal })
+    expect(first.steer).toHaveBeenCalledTimes(1)
+  } finally { await first.close() }
+
+  const second = await fixture(first.pool)
+  try {
+    // The engine accepted retry and finished before the original session next opened.
+    second.state.run = { ...second.state.run, id, status: 'completed', items: [] }
+    await agentEvents(second.ctx, { ...second.agent, status: 'idle' }).serial('agent/created', { source: 'resume' })
+    await expect.poll(() => second.domain.table('runs').get(id)).toBeUndefined()
+    expect(second.steer).toHaveBeenCalledTimes(1)
+    const notice = second.steer.mock.calls[0]![0].content[0]
+    expect(notice?.type === 'text' && notice.text).toContain('"status":"completed"')
+  } finally { await second.close() }
+})

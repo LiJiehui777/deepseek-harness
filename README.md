@@ -88,11 +88,13 @@ Before the first start, open `.local/enhanced-home/profiles/enhanced/package.jso
 ]
 ```
 
+To try the native TypeScript workflow engine in the enhanced profile, add the TypeScript overlay. Existing Flowable workflows stay available with the existing tenant and credentials. Instructions are in the [workbench reference](packages/business-workflow/workbench/README.md#use-this-package).
+
 <a id="start-flowable"></a>
 
 ### 4. Prepare and start Flowable
 
-Real workflows need Flowable. Create a private local password once, then use the same file for the container and DH. Existing files retain their password. For ordinary chat alone, skip this step and run the DH start command without loading the engine file.
+The default enhanced configuration uses Flowable. Create a private local password once, then use the same file for the container and DH. Ordinary chat and new TS-only deployments can skip this step.
 
 ```bash
 mkdir -p .local/flowable

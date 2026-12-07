@@ -46,7 +46,7 @@ export default class CliAccounts extends Service {
     commandTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS).default(30_000),
   })
 
-  private readonly commands = new Map<string, CliCommandExecutor>()
+  private readonly commands = new Map<string, { executor: CliCommandExecutor; phase: () => ConnectorAccountDisplay['phase'] }>()
 
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'cliAccounts')
@@ -60,7 +60,16 @@ export default class CliAccounts extends Service {
    * @returns the bounded CLI result, or undefined when the connector is not registered.
    */
   runRegistered(packageName: string, args: readonly string[], signal: AbortSignal): Promise<CliCommandResult> | undefined {
-    return this.commands.get(packageName)?.run(args, signal)
+    return this.commands.get(packageName)?.executor.run(args, signal)
+  }
+
+  /**
+   * Read the registered connector's account phase without exposing its account or credentials.
+   * @param packageName - exact connector package.
+   * @returns the latest phase, or undefined if disabled or absent.
+   */
+  registeredAccountPhase(packageName: string): ConnectorAccountDisplay['phase'] | undefined {
+    return this.commands.get(packageName)?.phase()
   }
 
   /**
@@ -124,7 +133,7 @@ export default class CliAccounts extends Service {
     const withdraw = caller.effect(function* () {
       yield registerCliPathContext(caller, `${name}:cli`, cli, prepare === undefined ? undefined : () => prepare.ready())
       yield () => runtime.dispose()
-      commands.set(packageName, executor)
+      commands.set(packageName, { executor, phase: () => present(runtime.snapshot()).phase })
       yield () => { commands.delete(packageName) }
       const page = caller.inject(['connectorAccounts'], (scope) => {
         scope.effect(

@@ -1,14 +1,16 @@
 /** Registration-owned observable over the generated Host API; components own no subscriptions. */
+import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflow-core'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { EngineHealth, ProcessDetail, ProcessId, ProcessSummary, StartProcessRequest, WorkItemId, WorkflowTemplate, SaveTemplateRequest, StartPublishedRequest } from '../shared/runtime.ts'
+import type { EngineHealth, ProcessDetail, ProcessId, ProcessSummary, RetryWorkflowStepOptions, StartProcessRequest, WorkItemId, WorkflowTemplate, SaveTemplateRequest, StartPublishedRequest } from '../shared/runtime.ts'
 
 /** Browser projection of engine reads and one pending operator operation. */
 export interface EngineState {
   health: EngineHealth | null
   templates: WorkflowTemplate[]
+  actions: WorkflowActionDescriptor[]
   runs: ProcessSummary[]
   detail: ProcessDetail | null
   busy: boolean
@@ -24,6 +26,7 @@ export interface EngineFace {
   startPublishedProcess: (request: StartPublishedRequest) => void
   startProcess: (request: StartProcessRequest) => void
   openProcess: (id: ProcessId) => void
+  retryProcess: (id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions) => void
   reviewProcess: (id: ProcessId, task: WorkItemId, approve: boolean) => void
   arriveProcess: (id: ProcessId, execution: WorkItemId) => void
   cancelProcess: (id: ProcessId) => void
@@ -36,7 +39,7 @@ const unwrap = <T>(result: RemoteResult<T>): T => {
 
 /** Keeps accepted engine data in one store and drains reads before disposal. */
 export class EngineController {
-  private readonly store = createSnapshotStore<EngineState>({ health: null, templates: [], runs: [], detail: null, busy: false, error: '' })
+  private readonly store = createSnapshotStore<EngineState>({ health: null, templates: [], actions: [], runs: [], detail: null, busy: false, error: '' })
   private closed = false
   private pending: Promise<void> | undefined
   private mutation: Promise<void> | undefined
@@ -56,6 +59,7 @@ export class EngineController {
       startPublishedProcess: (request) => { this.perform(() => this.api.startPublished(request)) },
       startProcess: (request) => { this.perform(() => this.api.start(request)) },
       openProcess: (id) => { this.selected = id; void this.load() },
+      retryProcess: (id, receipt, options) => { this.perform(() => this.api.retryStep(id, receipt, options)) },
       reviewProcess: (id, task, approve) => { this.perform(() => this.api.review(id, task, approve)) },
       arriveProcess: (id, execution) => { this.perform(() => this.api.arrive(id, execution)) },
       cancelProcess: (id) => { this.perform(() => this.api.cancel(id)) },
@@ -78,8 +82,14 @@ export class EngineController {
   }
 
   private async read(): Promise<void> {
-    const templates = unwrap(await this.api.templates())
-    if (!this.isClosed()) this.store.update((state) => { state.templates = templates })
+    const [templates, actions] = await Promise.all([this.api.templates(), this.api.actions()])
+    if (!this.isClosed()) this.store.update((state) => {
+      state.templates = unwrap(templates)
+      state.actions = unwrap(actions).map(({ inputSchemaJson, outputSchemaJson, ...action }) => ({
+        ...action, inputSchema: JSON.parse(inputSchemaJson) as Record<string, unknown>,
+        outputSchema: JSON.parse(outputSchemaJson) as Record<string, unknown>,
+      }))
+    })
     const health = unwrap(await this.api.health())
     if (this.isClosed()) return
     this.store.update((state) => { state.health = health })

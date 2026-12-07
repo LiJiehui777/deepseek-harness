@@ -203,6 +203,7 @@ export const SERVICE_PAGE: Record<string, string> = {
  * subsystems page nor the model-visible runtime catalog publishes it.
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
+  workflowActions: 'the workflow workbench constructs and owns the Host registry described in docs/subsystems/business-workflow.md',
   desktopFrameReceiver: 'internal Desktop receiver for the experimental frame-forwarding plugin — packages/experimental/frame-forwarding/README.md owns its availability and lifecycle',
   timeline: 'experimental session data service internal to the bundle — packages/experimental/timeline/README.md owns its behavior',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
@@ -346,6 +347,8 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
  */
 export const LINK_MAP: Readonly<Record<string, string>> = {
   ConversationReviewDetail: 'business-workflow.md',
+  RetryWorkflowStepOptions: 'business-workflow.md',
+  WorkflowActionView: 'business-workflow.md',
   ConversationReviews: 'business-workflow.md',
   ConversationWorkflowState: 'business-workflow.md',
   EngineHealth: 'business-workflow.md',
@@ -1220,6 +1223,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   ConnectorAccountsView: 'registered account stream item is owned by packages/client/ui-connector-account/README.md',
   ConnectorOperationId: 'account operation id is owned by packages/client/ui-connector-account/README.md',
   SyncedConfig: 'packages/client/config/README.md',
+  ConnectorAccountDisplay: 'connector account rendering belongs to packages/client/ui-connector-account/README.md',
   CliAccountRegistration: 'vendor CLI and account registration is owned by packages/connector/cli-account/README.md',
   CliAccountHandle: 'registered account handle is owned by packages/connector/cli-account/README.md',
   CliCommandResult: 'bounded vendor CLI results are owned by packages/connector/cli-account/README.md',
@@ -1264,6 +1268,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   AgentHandle: 'agent ownership handle is owned by packages/core/agent/README.md',
   McpManagedServerStatus: 'managed-server status union is owned by packages/mcp/mcp-manager/README.md',
   McpManagedServerView: 'managed-server list view is owned by packages/mcp/mcp-manager/README.md',
+  McpWorkflowTool: 'Host workflow projection belongs to packages/mcp/mcp-manager/README.md',
   TimelineInstallation: 'event-local installation record is owned by packages/experimental/timeline/src/delegation.ts',
   McpServerRegistration: 'plugin-registered server entry is owned by packages/mcp/mcp-manager/README.md',
   McpProbeOptions: 'probe options are owned by packages/mcp/mcp-client/README.md',

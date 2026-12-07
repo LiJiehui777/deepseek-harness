@@ -25,7 +25,7 @@ describe.skipIf(!password || !baseUrl)('business workflow against Flowable', () 
   const ctx = new Context()
   let fiber: ReturnType<typeof ctx.plugin>
   let service: BusinessWorkflows
-  const api = new FlowableClient(config, () => Promise.resolve(password ?? ''), new AbortController().signal)
+  const api = new FlowableClient({ baseUrl: baseUrl ?? '', username: 'dh-workflow', requestTimeoutMs: config.requestTimeoutMs }, () => Promise.resolve(password ?? ''), new AbortController().signal)
   const fixture = (): WorkflowDraft => {
     const draft = createTemplate('real', 'Flowable integration test', '', [
       { kind: 'start', name: 'Start' }, { kind: 'action', action: 'core.echo', name: 'Pass data' },

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This group owns configurable business workflows. The [workbench](workbench/README.md) contributes Flowable execution, a draft editor, and manual simulation to the [Web Client](../../docs/subsystems/web-client.md). Its browser-only previews call no model or business system. Engine integration and business connectors belong in this group; the native [workflow subsystem](../../docs/subsystems/workflow.md) retains ownership of subagent orchestration scripts.
+This group owns configurable business workflows. The [workbench](workbench/README.md) contributes Flowable and TypeScript execution, a draft editor, and manual simulation to the [Web Client](../../docs/subsystems/web-client.md). Its browser-only previews call no model or business system. Engine integration and business connectors belong in this group; the native [workflow subsystem](../../docs/subsystems/workflow.md) retains ownership of subagent orchestration scripts.
 
 ## Table of Contents
 
@@ -21,7 +21,9 @@ This group owns configurable business workflows. The [workbench](workbench/READM
 
 | Package | Role |
 |---|---|
-| [workbench](workbench/README.md) | Flowable execution, draft editing, and manual simulation |
+| [core](core/README.md) | Versioned execution graph and input bindings |
+| [runtime-sqlite](runtime-sqlite/README.md) | Persistent TypeScript scheduling over a SQLite storage domain |
+| [workbench](workbench/README.md) | Flowable and TypeScript execution, draft editing, and manual simulation |
 
 ## Related documentation
 

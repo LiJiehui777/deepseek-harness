@@ -1,7 +1,7 @@
 import { executeOne } from './execute.ts'
-/** Actual Flowable and shipped connector execution, with a fixture account reader and model responses. */
+/** Both shipped engines and the official connector path, with a fixture account reader and model responses. */
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
@@ -10,15 +10,13 @@ import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, StreamChunk, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it, vi } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from '../../../../apps/web/tests/scaffold.ts'
-import { REPO_ROOT } from '../../../../apps/web/tests/support.ts'
-import { FlowableClient, string } from '../src/host/flowable.ts'
+import { baseUrl, clearWorkflowTenant, engines, password, workflowOverlay } from './workflow-web-overlay.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ProcessId } from '../src/shared/runtime.ts'
 import type {} from '@deepseek-ai/dsh-cli-account'
 
-const baseUrl = process.env.DSH_FLOWABLE_TEST_URL
-const password = process.env.DSH_FLOWABLE_TEST_PASSWORD
 const MODE = webSnapshotMode()
+const normalizeRunId = (aria: string): string => aria.replace(/\bts-[0-9a-f]{64}\b/gu, '{{uuid}}')
 const summary = '待办 td_quality：Review inspection report。建议先核对检验报告，再由质量人员确认。本次只读取首 10 项未完成待办；返回 1 项，has_more=false，truncated=false。'
 
 class TodoModel extends LlmAdapter {
@@ -74,17 +72,13 @@ class TodoModel extends LlmAdapter {
   }
 }
 
-describe.skipIf(!baseUrl || !password || MODE === 'record')('WeCom → DH → Flowable review', () => {
-  it('reads through the saved connector, passes reference data to DH, and stops at review', async () => {
+describe.each(engines)('WeCom → DH → %s review', (engine) => {
+  it.skipIf(MODE === 'record' || (engine === 'flowable' && (!baseUrl || !password)))('reads through the saved connector, passes reference data to DH, and stops at review', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'wecom-flowable-'))
     const tenant = `dh-wecom-${randomUUID().slice(0, 12)}`
-    const overlayPath = join(directory, 'cordis.yml')
-    const base = (await readFile(join(REPO_ROOT, 'apps/cli/config/examples/ztt/cordis.yml'), 'utf8'))
-      .replace('passwordEnv: DH_FLOWABLE_PASSWORD', 'passwordEnv: DSH_FLOWABLE_TEST_PASSWORD')
-      .replace('tenantId: dh-business', `tenantId: ${tenant}`)
-      .replace('baseUrl: http://127.0.0.1:8082/flowable-rest/', `baseUrl: ${baseUrl}`)
-    await writeFile(overlayPath, base + '\n- id: agent-default-model\n  config:\n    provider: wecom-workflow-fixture\n    model: fixture\n')
-    const scaffold = await launchWebScaffold({ extraOverlayPath: overlayPath })
+    const overlay = await workflowOverlay(directory, tenant, engine, 'wecom-workflow-fixture')
+    const scaffold = await launchWebScaffold({ extraOverlayPath: overlay })
+    vi.spyOn(scaffold.ctx.cliAccounts, 'registeredAccountPhase').mockReturnValue('connected')
     const readPendingTodos = vi.spyOn(scaffold.ctx.cliAccounts, 'runRegistered').mockImplementation((name, args, signal) => {
       expect(name).toBe('@deepseek-ai/dsh-wecom')
       expect(args).toEqual(['todo', 'list', '--json', '{"limit":10,"status_filter":["proceed"]}'])
@@ -108,7 +102,7 @@ describe.skipIf(!baseUrl || !password || MODE === 'record')('WeCom → DH → Fl
       await page.goto(scaffold.authenticatedUrl)
       await page.getByRole('button', { name: '工作流', exact: true }).click()
       const panel = page.locator('[data-business-workflow-view]')
-      await panel.getByText('Flowable 8.0.0 已连接', { exact: true }).waitFor()
+      await panel.getByText(engine === 'typescript' ? 'TS 引擎已就绪' : 'Flowable 8.0.0 已连接', { exact: true }).waitFor()
       const card = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: '企业微信待办整理', exact: true }) })
       await card.getByRole('button', { name: '编辑流程', exact: true }).click()
       await panel.getByRole('button', { name: '保存到服务端', exact: true }).click()
@@ -178,7 +172,7 @@ describe.skipIf(!baseUrl || !password || MODE === 'record')('WeCom → DH → Fl
       expect(await progressDialog.getByRole('button', { name: '审核通过并继续', exact: true }).count()).toBe(0)
       await progressDialog.getByText('运行信息', { exact: true }).click()
       const progressAria = await captureStableAria(page, '[data-conversation-progress-detail]', scaffold.workspaceCwd)
-      await compareOrRefreshGolden(join(import.meta.dirname, 'expected/conversation-progress.expected.md'), progressAria, MODE)
+      await compareOrRefreshGolden(join(import.meta.dirname, 'expected/conversation-progress.expected.md'), normalizeRunId(progressAria), MODE)
       await progressDialog.getByRole('button', { name: '关闭执行详情', exact: true }).last().click()
       await page.setViewportSize({ width: 390, height: 844 })
       expect(await reviews.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
@@ -225,12 +219,13 @@ describe.skipIf(!baseUrl || !password || MODE === 'record')('WeCom → DH → Fl
       const reviewCardAria = await captureStableAria(page, '[data-conversation-reviews]', scaffold.workspaceCwd)
       await compareOrRefreshGolden(join(import.meta.dirname, 'expected/conversation-reviews.expected.md'), reviewCardAria, MODE)
       const reviewDetailAria = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
-      await compareOrRefreshGolden(join(import.meta.dirname, 'expected/conversation-review-detail.expected.md'), reviewDetailAria, MODE)
+      await compareOrRefreshGolden(join(import.meta.dirname, 'expected/conversation-review-detail.expected.md'), normalizeRunId(reviewDetailAria), MODE)
       await reviewDialog.getByRole('button', { name: '关闭审核详情', exact: true }).click()
       await page.getByRole('button', { name: '工作流', exact: true }).click()
       await panel.getByRole('button', { name: '引擎实例', exact: true }).click()
       await panel.getByRole('button', { name: '审核通过并继续', exact: true }).waitFor({ timeout: 30000 })
       const id = await panel.locator('[data-engine-process]').getAttribute('data-engine-process') as ProcessId
+      if (engine === 'typescript') expect(id).toMatch(/^ts-/u)
       let run = await scaffold.ctx.businessWorkflows.detail(id)
       expect(run.completed).toEqual(['wecom-todos-0', 'wecom-todos-1', 'wecom-todos-2'])
       expect(run.results.find(row => row.nodeId === 'wecom-todos-2')?.json).toContain(summary)
@@ -295,7 +290,7 @@ describe.skipIf(!baseUrl || !password || MODE === 'record')('WeCom → DH → Fl
       expect((await scaffold.ctx.businessWorkflows.detail(id)).items.map(item => item.kind)).toEqual(['human'])
       await panel.locator('summary').filter({ hasText: 'DH 整理待办和建议' }).click()
       const aria = (await captureStableAria(page, '[data-business-workflow-view]', scaffold.workspaceCwd)).split(run.ownerSessionId).join('<session-id>')
-      await compareOrRefreshGolden(join(import.meta.dirname, 'expected/wecom-human.expected.md'), aria, MODE)
+      if (engine === 'flowable') await compareOrRefreshGolden(join(import.meta.dirname, 'expected/wecom-human.expected.md'), aria, MODE)
       const screenshots = process.env.DSH_WORKFLOW_SCREENSHOT_DIR
       if (screenshots) {
         await mkdir(screenshots, { recursive: true })
@@ -393,11 +388,7 @@ describe.skipIf(!baseUrl || !password || MODE === 'record')('WeCom → DH → Fl
       await browser.close()
       unregister()
       await scaffold.close()
-      const api = new FlowableClient({ baseUrl: baseUrl ?? '', username: 'dh-workflow', requestTimeoutMs: 5000 },
-        () => Promise.resolve(password ?? ''), new AbortController().signal)
-      for (const deployment of await api.list(`service/repository/deployments?tenantId=${tenant}&size=100`)) {
-        await api.request(`service/repository/deployments/${string(deployment.id)}?cascade=true`, 'DELETE')
-      }
+      await clearWorkflowTenant(tenant, engine)
       await rm(directory, { recursive: true, force: true })
     }
   }, 90000)

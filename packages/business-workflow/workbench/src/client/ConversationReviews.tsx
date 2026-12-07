@@ -18,7 +18,7 @@ type Props = PropsRuntime<'conversation.input.dock'> & PropsLocale<'business-wor
  * @returns a pending-task card and an optional task-addressed review dialog.
  */
 export function ConversationReviews({ useSession, useWorkflowReviews, refreshReviews, openReview, closeReview,
-  decideReview, followProcess, openProgress, closeProgress, t }: Props) {
+  decideReview, followProcess, openProgress, closeProgress, retryProgress, t }: Props) {
   const session = useSession(value => value)
   const state = useWorkflowReviews(value => value)
   const labels = useMemo(() => ({ code: { copyLabel: t('reviewCopy'), copiedLabel: t('reviewCopied') }, footnotes: t('reviewFootnotes') }), [t])
@@ -54,7 +54,7 @@ export function ConversationReviews({ useSession, useWorkflowReviews, refreshRev
       {inbox && inbox.total > inbox.items.length && <p className={css.caption}>{t('reviewWindow', { count: inbox.items.length })}</p>}
     </section>}
     <ConversationProgress progress={state.progress} busy={state.busy} t={t} closeProgress={closeProgress}
-      refreshReviews={refreshReviews} openReview={openReview} />
+      refreshReviews={refreshReviews} openReview={openReview} retryProgress={retryProgress} />
     <Modal open={!!selected} onClose={closeReview} title={t('reviewTitle')} closeLabel={t('reviewClose')}
       className={clsx(css.dialog)} contentClassName={clsx(css.content)}
       footer={<>

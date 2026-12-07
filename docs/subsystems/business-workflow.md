@@ -2,7 +2,7 @@
 
 English | [中文](business-workflow.zh.md)
 
-The [business-workflow package group](../../packages/business-workflow/README.md) defines browser-authored business processes and their Flowable execution. This subsystem is separate from [model-authored workflow scripts](workflow.md). Flowable owns durable instance state; the DH analysis Session owns its model transcript. The [package reference](../../packages/business-workflow/workbench/README.md) defines deployment, supported nodes, and operator permissions.
+The [business-workflow package group](../../packages/business-workflow/README.md) defines browser-authored business processes and their execution in Flowable or TypeScript. This subsystem is separate from [model-authored workflow scripts](workflow.md). The owning engine persists each instance; the DH analysis Session owns its model transcript. The [package reference](../../packages/business-workflow/workbench/README.md) defines deployment, supported nodes, and operator permissions.
 
 ## Draft data
 
@@ -10,14 +10,14 @@ The [business-workflow package group](../../packages/business-workflow/README.md
 
 ## Runtime projections
 
-The browser-safe [runtime types](../../packages/business-workflow/workbench/src/shared/runtime.ts) are projected from Flowable through the authenticated `businessWorkflows` Remote namespace.
+The browser-safe [runtime types](../../packages/business-workflow/workbench/src/shared/runtime.ts) are projected from both engines through the authenticated `businessWorkflows` Remote namespace.
 
 | Type | Fields and semantics |
 |---|---|
 | `ProcessId`, `WorkItemId` | Opaque branded engine identities; a work item alone grants no permission. |
 | `StartProcessRequest` | `requestId` identifies start delivery; `draftJson` pins the revision and `inputJson` supplies a JSON object. |
 | `WorkflowTemplate` | Server-owned `id`, `tenantId`, `revision`, `lastVersion`, editable `draftJson`, `updatedAt`, and nullable active `published` snapshot. |
-| `WorkflowPublication` | Monotonic `version`, exact engine `definitionId`, pinned `draftJson`, and `publishedAt`. |
+| `WorkflowPublication` | Monotonic `version`, exact engine `definitionId`, pinned `draftJson`, and `publishedAt`.  New publications also pin action dependencies, read or write effects, and the TS execution graph. |
 | `SaveTemplateRequest` | `id`, `expectedRevision` (zero creates), and editable `draftJson`; conflicts reject. |
 | `StartPublishedRequest` | Template `id`, current `version`, delivery `requestId`, and `inputJson`; only declared scalar inputs are accepted. |
 | `WorkflowChoice` | Published `id`, pinned `version`, and display `name`; selector display grants no extra connector permission. |
@@ -27,12 +27,18 @@ The browser-safe [runtime types](../../packages/business-workflow/workbench/src/
 | `ConversationReviews` | Oldest 30 current human tasks, full pending count, attached `following` processes, refresh interval, and engine error; independent of the current binding. |
 | `ConversationFollow` | Owned process id and name, current step, and running/human/wait/settling/blocked phase; projected from the engine without model polling. |
 | `ConversationReviewDetail` | Pinned process evidence and exact human-node `inputJson`; null input means the selected task has ended. |
-| `EngineHealth` | `connected`, `version`, `error`, and the Host-selected browser refresh interval. |
+| `WorkflowActionView` | Live id, provider, localized labels, availability, read or write effect, and JSON strings for the input and output schemas. |
+| `RetryWorkflowStepOptions` | Local operator confirmation of an unconfirmed external write. The failed attempt receipt is supplied separately. |
+| `EngineHealth` | `connected`, `version`, `error`, the optional engine kind, and the Host-selected browser refresh interval. |
 | `ProcessSummary` | Instance id, name, `running`/`completed`/`canceled` status, start and end times. The list returns the newest 30 owned runs. |
 | `ProcessDetail` | Summary plus submitted draft and input JSON, current work items, completed node ids, persisted per-node output JSON, `ownerSessionId`, `workflowId`, and `workflowVersion`. |
-| `EngineWorkItem` | Engine id, editor node id, name, kind, waiting/executing/unavailable/failed status, and a non-secret error code. |
+| `EngineWorkItem` | Engine id, editor node id, name, kind, waiting/executing/unavailable/failed status, and a non-secret error code. A failed native item can expose `retryable` and an `uncertainStep` flag for unconfirmed writes. |
 
 Review and wait methods require the current item of the corresponding kind in an owned instance. There is no operation for completing an arbitrary node. Persisted instances remain independent of editor changes and browser previews. The [execution decision](../../.agents/notes/implemented/feature/2026-11-02-flowable-business-execution.md) explains engine ownership and analysis restrictions.
+
+## Host action registry
+
+The workbench owns `ctx.workflowActions`. A Host plugin calls `register(definition)` in its Cordis scope and can invoke the returned disposer to withdraw the action before the scope closes. The definition supplies an id, bilingual labels, input and output schemas, availability, a read or write effect, and an execution handler. `get(id)` and `list()` return descriptors. `execute(id, input, execution)` validates the parameters and output, enforces the pinned effect, and cancels the call when its registration is withdrawn. The WeCom adapter demonstrates how a future Feishu provider can register fixed CLI operations through the shared `ctx.cliAccounts` service.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -46,7 +52,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.businessWorkflows` — `BusinessWorkflows`
 
-Flowable owns state; the Host only handles work the engine has made current.
+Route each authorized request to the engine that owns its publication or instance.
 
 ```ts cordis-catalog
 /** Read a local conversation's workflow binding and current published choices.
@@ -133,7 +139,13 @@ Flowable owns state; the Host only handles work the engine has made current.
 @Remote async startPublished(request: StartPublishedRequest): Promise<ProcessDetail>
 
 /**
- * Read engine version; credentials stay on the Host.
+ * List the registered action descriptions and their current availability.
+ * @returns browser-safe action metadata.
+ */
+@Remote actions(): Promise<WorkflowActionView[]>
+
+/**
+ * Read the configured launch engine; legacy credentials stay on the Host.
  * @returns connection facts.
  */
 @Remote async health(): Promise<EngineHealth>
@@ -145,7 +157,7 @@ Flowable owns state; the Host only handles work the engine has made current.
 @Remote async list(): Promise<ProcessSummary[]>
 
 /**
- * Start a pinned revision in Flowable; concurrent same-key requests on this Host share creation.
+ * Start a pinned draft in the configured engine; same-key requests share creation.
  * @param request - draft JSON, JSON inputs, and delivery identity.
  * @returns engine-owned run.
  * @throws when an Agent calls this operator entry instead of the selected-workflow tool.
@@ -175,6 +187,25 @@ Flowable owns state; the Host only handles work the engine has made current.
  * @returns refreshed state.
  */
 @Remote async arrive(id: ProcessId, executionId: WorkItemId): Promise<ProcessDetail>
+
+/**
+ * Retry the exact failed native step as the authenticated DH operator.
+ * @param id - owned process.
+ * @param receipt - failed-step receipt shown in the UI.
+ * @param options - explicit confirmation for an uncertain external write.
+ * @returns the requeued process.
+ */
+@Remote async retryStep(id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions): Promise<ProcessDetail>
+
+/**
+ * Retry a failed step owned by this local conversation.
+ * @param sessionId - current local conversation.
+ * @param id - exact process owned by that conversation.
+ * @param receipt - failed-step receipt shown in the UI.
+ * @param options - explicit confirmation for an uncertain external write.
+ * @returns the requeued process.
+ */
+@Remote async retryFromConversation(sessionId: SessionId, id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions): Promise<ProcessDetail>
 
 /**
  * Cancel an owned run and drain its current analysis.

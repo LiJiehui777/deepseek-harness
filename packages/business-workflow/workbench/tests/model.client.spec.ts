@@ -61,9 +61,18 @@ describe('workflow drafts', () => {
   it.each([
     'null', '{}', '{"version":2,"draft":{}}',
     JSON.stringify({ version: 1, draft: { ...example(), nodes: [example().nodes[0], example().nodes[0]] } }),
-    JSON.stringify({ version: 1, draft: { ...example(), nodes: [{ ...example().nodes[0], action: 'arbitrary.execute' }, example().nodes[1]] } }),
+    JSON.stringify({ version: 1, draft: { ...example(), nodes: [{ ...example().nodes[0], action: 'invalid action' }, example().nodes[1]] } }),
     JSON.stringify({ version: 1, draft: { ...example(), nodes: [{ ...example().nodes[0], role: 42 }, example().nodes[1]] } }),
   ])('refuses an unsupported or malformed imported draft', (input) => { expect(() => parseDraft(input)).toThrow() })
+  it('round-trips a dynamic action and rejects credential fields in fixed parameters', () => {
+    const draft = example()
+    const node = draft.nodes.find(item => item.kind === 'action')!
+    node.action = 'mcp.fixture.lookup'
+    node.paramsJson = '{"limit":5}'
+    expect(parseDraft(serializeDraft(draft))).toEqual(draft)
+    node.paramsJson = '{"auth":{"api_key":"example"}}'
+    expect(() => serializeDraft(draft)).toThrow('WORKFLOW_ACTION_PARAMS_INVALID')
+  })
   it('refuses oversized imports', () => { expect(() => parseDraft(' '.repeat(131073))).toThrow('draft-size') })
 })
 

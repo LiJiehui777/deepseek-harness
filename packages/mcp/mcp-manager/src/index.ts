@@ -28,7 +28,7 @@ import z from '@deepseek-ai/schemastery'
 import { parseCredentialKey } from '@deepseek-ai/dsh-credentials'
 import { McpClientHost } from '@deepseek-ai/dsh-mcp-client'
 import type { McpCloseResult, McpOAuthAuthorization, McpProbeOptions, McpProbeResult, McpServerInstance } from '@deepseek-ai/dsh-mcp-client'
-import type { Config as McpClientConfig, McpOAuthAttemptId, McpOAuthAttemptView } from '@deepseek-ai/dsh-mcp-client'
+import type { Config as McpClientConfig, McpOAuthAttemptId, McpOAuthAttemptView, McpWorkflowTool } from '@deepseek-ai/dsh-mcp-client'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { ServerEntrySchema } from './entry.ts'
 import type { McpManagedServerEntry, McpServerRegistration } from './entry.ts'
@@ -37,6 +37,7 @@ import type { McpManagedServerStatus, McpManagedServerView } from './types.ts'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 
+export type { McpWorkflowTool } from '@deepseek-ai/dsh-mcp-client'
 export type { McpManagedServerEntry, McpServerRegistration } from './entry.ts'
 export type { McpManagedServerStatus, McpManagedServerView } from './types.ts'
 
@@ -61,6 +62,7 @@ interface ManagedRecord {
   entrySnapshot: ResolvedEntry
   /** The server instance the host mounted for this entry. */
   instance?: McpServerInstance
+  workflowTools?: readonly McpWorkflowTool[]
   probes: Map<AbortController, Promise<McpProbeResult>>
   failure?: McpCloseResult
   /** Set when unmount begins: late activation callbacks must publish nothing. */
@@ -385,8 +387,29 @@ export default class McpServerManager extends TypertRemoteService {
     return record
   }
 
+  /**
+   * Current inline tools available to trusted Host consumers, with exact server keys.
+   * @returns only the enabled entries that own a connected generation.
+   */
+  workflowTools(): Array<{ server: string; tool: McpWorkflowTool }> {
+    const current = this.entries()
+    return [...this.instances].flatMap(([server, record]) =>
+      !record.retired && current[server]?.enabled && deepEqualJson(current[server], record.entrySnapshot)
+        ? (record.workflowTools ?? []).map(tool => ({ server, tool })) : [])
+  }
+
+  private setWorkflowTools(record: ManagedRecord, tools: readonly McpWorkflowTool[] | undefined): void {
+    if (record.workflowTools === tools) return
+    if (tools === undefined) delete record.workflowTools
+    else record.workflowTools = tools
+    if (!this.stopped) void this.ctx.parallel('mcp-manager/tools-changed').catch((error: unknown) => {
+      this.ctx.logger.error('mcp-manager: a workflow-tools listener failed', error)
+    })
+  }
+
   private retire(record: ManagedRecord): void {
     record.retired = true
+    this.setWorkflowTools(record, undefined)
     record.detachStatus?.()
     record.oauth?.retire()
     for (const lifetime of record.probes.keys()) lifetime.abort()
@@ -491,6 +514,7 @@ export default class McpServerManager extends TypertRemoteService {
       const publish = (): void => {
         if (record.retired) return
         const status = cell.current()
+        this.setWorkflowTools(record, status.state === 'connected' ? cell.hostTools?.() : undefined)
         if (status.state === 'failed' && status.reason === 'unclosed-generation') {
           const hadFailure = record.failure !== undefined
           const result = this.retainCleanupFailure(record, cell.closure())

@@ -1,9 +1,14 @@
-/** Flowable-owned execution and authenticated DH business workflow API. */
+/** Authenticated business workflow API with native and Flowable execution. */
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { isNativeRun, nodeInput, SqliteWorkflowRuntime, workflowRuntimeDomain } from '@deepseek-ai/dsh-business-workflow-runtime-sqlite'
+import { workflowGraphSchema, type WorkflowGraphV2 } from '@deepseek-ai/dsh-business-workflow-core'
+import { assertWorkflowDataFields } from './shared/action-params.ts'
+import { compileTypescript } from './host/typescript-graph.ts'
+import { nativeDetail, nativeSummary } from './host/typescript-process.ts'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -19,16 +24,20 @@ import { catalogSpec, validateInputs } from './host/catalog.ts'
 import { registerWorkflowTools } from './host/tools.ts'
 import { parseDraft, serializeDraft } from './shared/draft.ts'
 import type { WorkflowDraft } from './shared/types.ts'
-import type { EngineHealth, EngineWorkItem, ProcessDetail, ProcessId, ProcessSummary, StartProcessRequest, WorkItemId, WorkflowTemplate, SaveTemplateRequest, StartPublishedRequest, WorkflowChoice, ConversationWorkflowState, SelectConversationWorkflowRequest } from './shared/runtime.ts'
+import type { EngineHealth, EngineWorkItem, ProcessDetail, ProcessId, ProcessSummary, StartProcessRequest, WorkItemId, WorkflowTemplate, WorkflowPublication, SaveTemplateRequest, StartPublishedRequest, WorkflowChoice, ConversationWorkflowState, SelectConversationWorkflowRequest } from './shared/runtime.ts'
 import { activityId, compileBpmn, processKey, resultKey } from './host/compiler.ts'
 import { FlowableClient, FlowableError, object, string } from './host/flowable.ts'
 import { runAnalysis } from './host/agent.ts'
-import { readWecomTodos } from './host/wecom.ts'
-import { createDemoTodos } from './host/demo-todos.ts'
+import { WorkflowActionRegistry } from './host/action-registry.ts'
+import { bridgeMcpActions } from './host/mcp-actions.ts'
+import { registerWecomActions } from './host/wecom.ts'
+import { registerBuiltinActions } from './host/builtin-actions.ts'
+import type { RetryWorkflowStepOptions, WorkflowActionView } from './shared/runtime.ts'
 import type { ConversationReviews, ConversationReviewDetail } from './shared/runtime.ts'
 import { ConversationRuns, conversationRunSpec } from './host/conversation-run.ts'
 
 export type * from './shared/runtime.ts'
+export type { WorkflowActionDefinition, WorkflowActionExecution, WorkflowActionRegistry } from './host/action-registry.ts'
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Engine-owned business execution and local-operator tasks. */
@@ -36,14 +45,22 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** Engine connection, tenant isolation, and worker deadlines. */
+/** Execution profile, tenant isolation, and worker deadlines. */
 export interface Config {
+  /** Engine used for new ad hoc runs and newly published versions. */
+  engine?: 'flowable' | 'typescript'
+  /** Concurrent step limit when engine is typescript. Defaults to eight. */
+  maxConcurrentSteps?: number
+  /** Require a human node on every path before native write actions. Defaults to true. */
+  requireHumanBeforeWrite?: boolean
+  /** MCP action IDs explicitly trusted as read-only when the server also supplies readOnlyHint. */
+  mcpReadOnlyActions?: string[]
   /** Flowable REST root, including servlet context. */
-  baseUrl: string
+  baseUrl?: string
   /** Host-only REST account. */
-  username: string
+  username?: string
   /** Credential reference resolved per call. */
-  passwordEnv: string
+  passwordEnv?: string
   /** Tenant dedicated to this DH deployment. */
   tenantId: string
   /** Deadline of one REST call. */
@@ -59,20 +76,25 @@ export interface Config {
 }
 const variable = (name: string, value: string | boolean) => ({ name, type: typeof value === 'boolean' ? 'boolean' : 'string', value })
 const encode = encodeURIComponent
-const topics = ['core.echo', 'demo.wecom.todos', 'wecom.todos.list', 'condition', 'agent']
 const optionalString = (value: unknown): string => value === null || value === undefined ? '' : string(value)
 
-/** Flowable owns state; the Host only handles work the engine has made current. */
+/** Route each authorized request to the engine that owns its publication or instance. */
 export class BusinessWorkflows extends TypertRemoteService {
   static inject = ['credentials', 'typert', 'agents', 'agentDefaultModel', 'sessions', 'tools', 'storageDomain', 'systemPrompt']
   static Config: z<Config> = z.object({
-    baseUrl: z.string().required(), username: z.string().required(), passwordEnv: z.string().required(), tenantId: z.string().required(),
+    engine: z.union(['flowable', 'typescript'] as const).default('flowable'),
+    maxConcurrentSteps: z.natural().min(1).max(32),
+    requireHumanBeforeWrite: z.boolean().default(true),
+    mcpReadOnlyActions: z.array(z.string()).default([]),
+    baseUrl: z.string().default(''), username: z.string().default(''), passwordEnv: z.string().default(''), tenantId: z.string().required(),
     requestTimeoutMs: z.natural().min(100).max(60000).required(), pollIntervalMs: z.natural().min(100).max(60000).required(),
     analysisTimeoutMs: z.natural().min(1000).max(3600000).required(), lockDurationMs: z.natural().min(1000).max(7200000).required(),
     maxTemplates: z.natural().min(1).max(1000).required(),
   })
   private readonly lifetime = new AbortController()
-  private readonly api: FlowableClient
+  private readonly actionRegistry: WorkflowActionRegistry
+  private readonly flowable?: FlowableClient
+  private native?: SqliteWorkflowRuntime
   private readonly workerId = `dh-${randomUUID()}`
   private domain: Domain<typeof catalogSpec> | undefined
   private catalogTail: Promise<unknown> = Promise.resolve()
@@ -85,28 +107,54 @@ export class BusinessWorkflows extends TypertRemoteService {
 
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'businessWorkflows', { namespace: 'businessWorkflows' })
-    if (!/^[a-z][a-z0-9-]{0,63}$/.test(config.tenantId)) throw new Error('Flowable tenantId requires a lowercase deployment identifier')
-    if (config.lockDurationMs <= config.analysisTimeoutMs + config.requestTimeoutMs * 3) {
-      throw new Error('Flowable lease must exceed analysisTimeoutMs plus three request deadlines')
+    this.actionRegistry = new WorkflowActionRegistry(ctx)
+    registerBuiltinActions(ctx)
+    registerWecomActions(ctx)
+    bridgeMcpActions(ctx, this.config.mcpReadOnlyActions ?? [])
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(config.tenantId)) throw new Error('Workflow tenantId requires a lowercase deployment identifier')
+    const { baseUrl, username, passwordEnv } = config
+    if (baseUrl || username || passwordEnv || config.engine !== 'typescript') {
+      if (!baseUrl || !username || !passwordEnv) throw new Error('FLOWABLE_CONFIG_REQUIRED')
+      if (config.lockDurationMs <= config.analysisTimeoutMs + config.requestTimeoutMs * 3) {
+        throw new Error('Flowable lease must exceed analysisTimeoutMs plus three request deadlines')
+      }
+      const ref = credentialRef(passwordEnv)
+      this.flowable = new FlowableClient({ baseUrl, username, requestTimeoutMs: config.requestTimeoutMs }, async () => {
+        const secret = await ctx.credentials.resolve(ref)
+        if (!secret) throw new FlowableError('FLOWABLE_CREDENTIAL_MISSING')
+        return secret.value
+      }, this.lifetime.signal)
     }
-    const ref = credentialRef(config.passwordEnv)
-    this.api = new FlowableClient(config, async () => {
-      const secret = await ctx.credentials.resolve(ref)
-      if (!secret) throw new FlowableError('FLOWABLE_CREDENTIAL_MISSING')
-      return secret.value
-    }, this.lifetime.signal)
     ctx.effect(() => async () => {
       this.lifetime.abort()
       for (const run of this.active.values()) run.controller.abort()
-      await this.worker
-      await this.conversationRuns?.dispose()
-      await this.catalogTail
-      await this.domain?.close()
+      try {
+        await this.worker
+        await this.conversationRuns?.dispose()
+        await this.catalogTail
+      } finally {
+        await Promise.all([this.native?.close(), this.domain?.close()])
+      }
     }, 'business-workflow: worker lifetime')
   }
 
   async [Service.init](): Promise<void> {
     this.domain = await this.ctx.storageDomain.open(catalogSpec)
+    if (this.config.engine === 'typescript') {
+      this.native = new SqliteWorkflowRuntime(await this.ctx.storageDomain.open(workflowRuntimeDomain), {
+        tenantId: this.config.tenantId, maxConcurrentSteps: this.config.maxConcurrentSteps ?? 8,
+        stepTimeoutMs: this.config.analysisTimeoutMs,
+        canReplayAction: action => this.actionRegistry.policy(action)?.replayOnRestart === true,
+        actionSideEffect: action => this.actionRegistry.policy(action)?.sideEffect,
+        requireHumanBeforeWrite: this.config.requireHumanBeforeWrite !== false,
+        execute: (node, input, signal, attempt) => {
+          if (node.kind === 'agent') return runAnalysis(this.ctx, randomUUID(), node.instruction, input, signal)
+          return this.actionRegistry.execute(node.action, input, { ...attempt, signal,
+            sideEffect: node.sideEffect ?? 'read', fixedParams: node.paramsJson !== undefined })
+        },
+        onStorageFailure: () => { this.ctx.logger.error('Business workflow storage unavailable; reload after checking the checkpoint store.') },
+      })
+    }
     const follows = await this.ctx.storageDomain.open(conversationRunSpec)
     this.conversationRuns = new ConversationRuns(this.ctx, follows, this.config.tenantId, this.config.pollIntervalMs,
       this.lifetime.signal, id => this.detail(id))
@@ -121,7 +169,17 @@ export class BusinessWorkflows extends TypertRemoteService {
     })
     this.refreshSelection = installSelectionPolicy(this.ctx, owner => this.selection(owner))
     this.following.resumeExisting()
-    this.worker = this.work()
+    if (this.flowable) this.worker = this.work()
+  }
+
+  private get api(): FlowableClient {
+    if (!this.flowable) throw new FlowableError('FLOWABLE_NOT_CONFIGURED')
+    return this.flowable
+  }
+
+  private get nativeRuntime(): SqliteWorkflowRuntime {
+    if (!this.native) throw new Error('WORKFLOW_RUNTIME_UNAVAILABLE')
+    return this.native
   }
 
   private serialCatalog<T>(operation: () => Promise<T>): Promise<T> {
@@ -204,6 +262,20 @@ export class BusinessWorkflows extends TypertRemoteService {
   async conversationReviews(sessionId: SessionId): Promise<ConversationReviews> {
     await requireLocalConversation(this.ctx, this.ctx.agents.get(sessionId), this.lifetime.signal)
     const refreshIntervalMs = this.config.pollIntervalMs
+    const local = (this.native?.list() ?? []).filter(run => run.ownerSessionId === sessionId && run.state === 'waiting')
+      .flatMap((run) => {
+        const detail = nativeDetail(run)
+        const task = detail.items.find(item => item.kind === 'human')
+        const createdAt = Date.parse(run.waitingSince ?? run.startedAt)
+        return task ? [{ createdAt: Number.isFinite(createdAt) ? createdAt : Number.POSITIVE_INFINITY,
+          task: { processId: detail.id, taskId: task.id, name: task.name } }] : []
+      })
+    const oldest = (tasks: typeof local) => tasks.sort((a, b) => a.createdAt - b.createdAt || a.task.taskId.localeCompare(b.task.taskId))
+      .slice(0, 30).map(row => row.task)
+    const nativeInbox = async (): Promise<ConversationReviews> => ({
+      refreshIntervalMs, following: await this.following.state(sessionId, false), total: local.length, error: '', items: oldest(local),
+    })
+    if (!this.flowable) return nativeInbox()
     try {
       const response = object(await this.api.request('service/query/tasks?size=30&sort=createTime&order=asc', 'POST', {
         tenantId: this.config.tenantId, assignee: 'dh-local-operator',
@@ -213,13 +285,21 @@ export class BusinessWorkflows extends TypertRemoteService {
         throw new FlowableError('FLOWABLE_INVALID_RESPONSE')
       }
       const following = await this.following.state(sessionId)
-      return { refreshIntervalMs, following, total: Number(response.total), error: '', items: response.data.map((value) => {
+      const flowable = response.data.map((value) => {
         const task = object(value)
-        return { processId: brandString<ProcessId>(string(task.processInstanceId)),
-          taskId: brandString<WorkItemId>(string(task.id)), name: string(task.name) }
-      }) }
+        const createdAt = Date.parse(string(task.createTime))
+        if (!Number.isFinite(createdAt)) throw new FlowableError('FLOWABLE_INVALID_RESPONSE')
+        return { createdAt, task: { processId: brandString<ProcessId>(string(task.processInstanceId)),
+          taskId: brandString<WorkItemId>(string(task.id)), name: string(task.name) } }
+      })
+      return { refreshIntervalMs, following, total: Number(response.total) + local.length,
+        error: '', items: oldest([...local, ...flowable]) }
     } catch (error) {
       if (!(error instanceof FlowableError)) throw error
+      if (this.native) {
+        const inbox = await nativeInbox()
+        if (local.length || inbox.following.length) return inbox
+      }
       return { refreshIntervalMs, following: [], total: 0, items: [], error: error.message }
     }
   }
@@ -268,7 +348,15 @@ export class BusinessWorkflows extends TypertRemoteService {
     if (!item) return { process, inputJson: null }
     const draft = parseDraft(process.draftJson), node = draft.nodes.find(value => value.id === item.nodeId)
     if (!node) throw new Error('WORKFLOW_ACTIVITY_UNKNOWN')
-    const input = this.input(draft, node.source, node.field, await this.variables(id))
+    let input: unknown
+    if (isNativeRun(id)) {
+      const run = this.nativeRuntime.detail(id)
+      const pinned = run.graph.nodes.find(candidate => candidate.id === item.nodeId && candidate.kind === 'human')
+      if (!pinned || pinned.kind !== 'human') throw new Error('WORKFLOW_ACTIVITY_UNKNOWN')
+      input = nodeInput(run, pinned)
+    } else {
+      input = this.input(draft, node.source, node.field, await this.variables(id))
+    }
     return { process, inputJson: JSON.stringify(input ?? null) }
   }
 
@@ -327,10 +415,17 @@ export class BusinessWorkflows extends TypertRemoteService {
       if (previous.revision !== expectedRevision) throw new Error('WORKFLOW_REVISION_CONFLICT')
       const draft = parseDraft(previous.draftJson)
       if (!draft.description.trim()) throw new Error('WORKFLOW_DESCRIPTION_REQUIRED')
-      const definitionId = await this.deploy(previous.draftJson)
-      const record = { ...previous, revision: previous.revision + 1, lastVersion: previous.lastVersion + 1,
-        published: { version: previous.lastVersion + 1, definitionId, draftJson: previous.draftJson,
-          publishedAt: new Date().toISOString() } }
+      const graph = this.config.engine === 'typescript' ? this.compileNative(draft) : undefined
+      const executionGraphJson = graph && JSON.stringify(graph)
+      if (graph && !this.nativeRuntime.healthy) throw new Error('WORKFLOW_RUNTIME_UNAVAILABLE')
+      const definitionId = executionGraphJson
+        ? 'ts-v2:' + createHash('sha256').update(executionGraphJson).digest('hex') : await this.deploy(previous.draftJson)
+      const requiredActions = [...new Set(draft.nodes.flatMap(node => node.kind === 'action' ? [node.action] : []))].sort()
+      const maxSideEffect = requiredActions.some(id => this.actionRegistry.policy(id)?.sideEffect !== 'read') ? 'write' : 'read'
+      const published: WorkflowPublication = { version: previous.lastVersion + 1, definitionId, draftJson: previous.draftJson,
+        publishedAt: new Date().toISOString(), requiredActions, maxSideEffect,
+        ...(executionGraphJson === undefined ? {} : { executionGraphJson }) }
+      const record = { ...previous, revision: previous.revision + 1, lastVersion: published.version, published }
       await this.catalog.put(id, record)
       return record
     })
@@ -380,16 +475,37 @@ export class BusinessWorkflows extends TypertRemoteService {
     const inputJson = JSON.stringify(validateInputs(draft.inputs, JSON.parse(request.inputJson) as unknown))
     // The executor derives the delivery key and owner; model arguments cannot supply either.
     const delivery = owner ? createHash('sha256').update(owner + ':' + request.requestId).digest('hex') : request.requestId
-    return this.launch({ requestId: delivery, draftJson: publication.draftJson, inputJson }, publication.definitionId,
-      { owner, workflowId: request.id, version: publication.version }, signal)
+    const launch = { requestId: delivery, draftJson: publication.draftJson, inputJson }
+    const source = { owner, workflowId: request.id, version: publication.version }
+    if (!publication.definitionId.startsWith('ts-v2:')) return this.launch(launch, publication.definitionId, source, signal)
+    // V1 TS publications can still run reads. A current registration cannot grant them write access.
+    const graph = publication.executionGraphJson === undefined ? compileTypescript(draft)
+      : workflowGraphSchema.parse(JSON.parse(publication.executionGraphJson) as unknown)
+    return this.launchNative(launch, source, signal, draft, graph)
   }
 
   /**
-   * Read engine version; credentials stay on the Host.
+   * List the registered action descriptions and their current availability.
+   * @returns browser-safe action metadata.
+   */
+  @Remote
+  actions(): Promise<WorkflowActionView[]> {
+    return Promise.resolve(this.actionRegistry.list().map(({ inputSchema, outputSchema, ...action }) => ({
+      ...action, inputSchemaJson: JSON.stringify(inputSchema), outputSchemaJson: JSON.stringify(outputSchema),
+    })))
+  }
+
+  /**
+   * Read the configured launch engine; legacy credentials stay on the Host.
    * @returns connection facts.
    */
   @Remote
   async health(): Promise<EngineHealth> {
+    if (this.config.engine === 'typescript') {
+      const connected = this.native?.healthy === true
+      return { engine: 'typescript', connected, version: '2', error: connected ? '' : 'WORKFLOW_RUNTIME_UNAVAILABLE',
+        refreshIntervalMs: this.config.pollIntervalMs }
+    }
     try {
       const engine = await this.api.read('service/management/engine')
       return { connected: true, version: string(engine.version), error: '', refreshIntervalMs: this.config.pollIntervalMs }
@@ -405,12 +521,21 @@ export class BusinessWorkflows extends TypertRemoteService {
    */
   @Remote
   async list(): Promise<ProcessSummary[]> {
-    return (await this.api.list(`service/history/historic-process-instances?tenantId=${encode(this.config.tenantId)}&size=30&sort=startTime&order=desc`))
-      .filter(row => typeof row.businessKey === 'string' && row.businessKey.startsWith('dh-business:')).map(row => this.summary(row))
+    const local = (this.native?.list() ?? []).map(nativeSummary)
+    let flowable: ProcessSummary[] = []
+    if (this.flowable) {
+      try {
+        flowable = (await this.api.list(`service/history/historic-process-instances?tenantId=${encode(this.config.tenantId)}&size=30&sort=startTime&order=desc`))
+          .filter(row => typeof row.businessKey === 'string' && row.businessKey.startsWith('dh-business:')).map(row => this.summary(row))
+      } catch (error) {
+        if (!(error instanceof FlowableError) || !this.native) throw error
+      }
+    }
+    return [...local, ...flowable].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, 30)
   }
 
   /**
-   * Start a pinned revision in Flowable; concurrent same-key requests on this Host share creation.
+   * Start a pinned draft in the configured engine; same-key requests share creation.
    * @param request - draft JSON, JSON inputs, and delivery identity.
    * @returns engine-owned run.
    * @throws when an Agent calls this operator entry instead of the selected-workflow tool.
@@ -419,6 +544,11 @@ export class BusinessWorkflows extends TypertRemoteService {
   async start(request: StartProcessRequest): Promise<ProcessDetail> {
     if (this.ctx.agents.currentInitiator()) throw new Error('WORKFLOW_USE_SELECTED_START_TOOL')
     if (!/^[A-Za-z0-9-]{1,80}$/.test(request.requestId)) throw new Error('INVALID_START_REQUEST')
+    if (this.config.engine === 'typescript') {
+      const draft = parseDraft(request.draftJson)
+      return this.launchNative({ ...request, draftJson: serializeDraft(draft) },
+        { owner: '', workflowId: '', version: 0 }, this.lifetime.signal, draft, this.compileNative(draft))
+    }
     const pending = this.starts.get(request.requestId)
     if (pending) return pending
     const operation = this.startProcess(request)
@@ -440,8 +570,28 @@ export class BusinessWorkflows extends TypertRemoteService {
     return this.launch({ ...request, draftJson }, definitionId, { owner: '', workflowId: '', version: 0 }, this.lifetime.signal)
   }
 
+  private compileNative(draft: WorkflowDraft) {
+    return compileTypescript(draft, { actionSideEffect: id => this.actionRegistry.policy(id)?.sideEffect,
+      requireHumanBeforeWrite: this.config.requireHumanBeforeWrite !== false })
+  }
+
+  private async launchNative(request: StartProcessRequest, source: { owner: string; workflowId: string; version: number },
+    signal: AbortSignal, draft: WorkflowDraft, graph: WorkflowGraphV2): Promise<ProcessDetail> {
+    if (!/^[A-Za-z0-9-]{1,80}$/.test(request.requestId)) throw new Error('INVALID_START_REQUEST')
+    if (request.inputJson.length > 131072) throw new Error('WORKFLOW_INPUT_TOO_LARGE')
+    const input = object(JSON.parse(request.inputJson) as unknown)
+    assertWorkflowDataFields(input)
+    const inputJson = JSON.stringify(source.workflowId ? validateInputs(draft.inputs, input) : input)
+    return nativeDetail(await this.nativeRuntime.start({ ...request, inputJson, name: draft.name,
+      workflowId: source.workflowId, workflowVersion: source.version, ownerSessionId: source.owner,
+      graph }, signal))
+  }
+
   private async deploy(draftJson: string): Promise<string> {
     const draft = parseDraft(draftJson), key = processKey(draftJson)
+    const legacy = new Set(this.actionRegistry.legacyIds())
+    if (draft.nodes.some(node => node.kind === 'action' && (node.paramsJson?.trim() || (!legacy.has(node.action)
+      && this.actionRegistry.policy(node.action) !== undefined)))) throw new Error('WORKFLOW_ACTION_REQUIRES_TYPESCRIPT')
     const xml = compileBpmn(draft, key, this.config.tenantId)
     const form = new FormData()
     form.set('file', new Blob([xml], { type: 'application/xml' }), `${key}.bpmn20.xml`)
@@ -483,6 +633,7 @@ export class BusinessWorkflows extends TypertRemoteService {
    */
   @Remote
   async detail(id: ProcessId): Promise<ProcessDetail> {
+    if (isNativeRun(id)) return nativeDetail(this.nativeRuntime.detail(id))
     const row = await this.owned(id), vars = await this.variables(id)
     const draftJson = string(vars.get('dh_draft')), inputJson = string(vars.get('dh_inputs')), draft = parseDraft(draftJson)
     const activities = await this.api.list(`service/history/historic-activity-instances?processInstanceId=${encode(id)}&size=512&sort=startTime&order=asc`)
@@ -509,7 +660,7 @@ export class BusinessWorkflows extends TypertRemoteService {
         const execution = executions.find(item => item.id === job.executionId)
         const index = nodeIndex(job.elementId ?? execution?.activityId), node = draft.nodes[index]
         if (!node || !['action', 'agent', 'condition'].includes(node.kind)) continue
-        const unavailable = node.kind === 'action' && !['core.echo', 'demo.wecom.todos', 'wecom.todos.list'].includes(node.action)
+        const unavailable = node.kind === 'action' && !this.actionRegistry.legacyIds().includes(node.action)
         const error = optionalString(vars.get(`dh_error_${index}`)) || optionalString(job.exceptionMessage)
         items.push({ id: brandString<WorkItemId>(string(job.id)), nodeId: node.id, name: node.name,
           kind: node.kind as 'action' | 'agent' | 'condition',
@@ -537,6 +688,9 @@ export class BusinessWorkflows extends TypertRemoteService {
    */
   @Remote
   async review(id: ProcessId, taskId: WorkItemId, approved: boolean): Promise<ProcessDetail> {
+    if (this.ctx.agents.currentInitiator()) throw new Error('WORKFLOW_UI_ACTION_REQUIRED')
+    if (typeof approved !== 'boolean') throw new Error('WORKFLOW_REVIEW_DECISION_REQUIRED')
+    if (isNativeRun(id)) return nativeDetail(await this.nativeRuntime.completeGate(id, taskId, 'human', approved))
     if (this.reviews.has(id)) throw new Error('WORKFLOW_REVIEW_BUSY')
     this.reviews.add(id)
     try { return await this.reviewCurrent(id, taskId, approved) } finally { this.reviews.delete(id) }
@@ -564,6 +718,8 @@ export class BusinessWorkflows extends TypertRemoteService {
    */
   @Remote
   async arrive(id: ProcessId, executionId: WorkItemId): Promise<ProcessDetail> {
+    if (this.ctx.agents.currentInitiator()) throw new Error('WORKFLOW_UI_ACTION_REQUIRED')
+    if (isNativeRun(id)) return nativeDetail(await this.nativeRuntime.completeGate(id, executionId, 'wait', true))
     const run = await this.detail(id)
     if (!run.items.some(item => item.id === executionId && item.kind === 'wait')) throw new Error('CURRENT_WAIT_REQUIRED')
     const draft = parseDraft(run.draftJson), item = run.items.find(value => value.id === executionId)
@@ -577,12 +733,54 @@ export class BusinessWorkflows extends TypertRemoteService {
   }
 
   /**
+   * Retry the exact failed native step as the authenticated DH operator.
+   * @param id - owned process.
+   * @param receipt - failed-step receipt shown in the UI.
+   * @param options - explicit confirmation for an uncertain external write.
+   * @returns the requeued process.
+   */
+  @Remote
+  async retryStep(id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions): Promise<ProcessDetail> {
+    if (this.ctx.agents.currentInitiator()) throw new Error('WORKFLOW_UI_ACTION_REQUIRED')
+    if (!isNativeRun(id)) throw new Error('WORKFLOW_NATIVE_RETRY_REQUIRED')
+    const run = nativeDetail(await this.nativeRuntime.retryStep(id, receipt, options.confirmUncertain === true))
+    if (run.ownerSessionId) {
+      await this.following.attach(run.ownerSessionId, run, this.lifetime.signal, true)
+      const owner = this.ctx.agents.get(brandString<SessionId>(run.ownerSessionId))
+      if (owner) this.following.resume(owner, true)
+    }
+    return run
+  }
+
+  /**
+   * Retry a failed step owned by this local conversation.
+   * @param sessionId - current local conversation.
+   * @param id - exact process owned by that conversation.
+   * @param receipt - failed-step receipt shown in the UI.
+   * @param options - explicit confirmation for an uncertain external write.
+   * @returns the requeued process.
+   */
+  @Remote
+  async retryFromConversation(sessionId: SessionId, id: ProcessId, receipt: WorkItemId,
+    options: RetryWorkflowStepOptions): Promise<ProcessDetail> {
+    if (this.ctx.agents.currentInitiator()) throw new Error('WORKFLOW_UI_ACTION_REQUIRED')
+    await this.conversationProcess(sessionId, id)
+    return this.retryStep(id, receipt, options)
+  }
+
+  /**
    * Cancel an owned run and drain its current analysis.
    * @param id - process identity.
    * @returns final engine history.
    */
   @Remote
   async cancel(id: ProcessId): Promise<ProcessDetail> {
+    if (isNativeRun(id)) {
+      const run = nativeDetail(await this.nativeRuntime.cancel(id))
+      const owner = run.ownerSessionId ? this.ctx.agents.get(brandString<SessionId>(run.ownerSessionId)) : undefined
+      if (owner) this.following.resume(owner)
+      return run
+    }
     const row = await this.owned(id)
     if (!row.endTime) {
       const active = this.active.get(id)
@@ -613,7 +811,7 @@ export class BusinessWorkflows extends TypertRemoteService {
   private async work(): Promise<void> {
     while (!this.stopping()) {
       try {
-        for (const topic of topics) {
+        for (const topic of [...this.actionRegistry.legacyIds(), 'condition', 'agent']) {
           const acquired: unknown = await this.api.request('external-job-api/acquire/jobs', 'POST', {
             topic: `dh.business.${this.config.tenantId}.${topic}`, workerId: this.workerId, numberOfTasks: 1, scopeType: 'bpmn',
             lockDuration: `PT${this.config.lockDurationMs / 1000}S`,
@@ -656,15 +854,14 @@ export class BusinessWorkflows extends TypertRemoteService {
         const sessionId = randomUUID()
         await this.api.request(`service/runtime/process-instances/${encode(processId)}/variables`, 'PUT', [variable(`dh_attempt_${index}`, sessionId)])
         output = node.kind === 'agent' ? await runAnalysis(this.ctx, sessionId, node.instruction, input, signal)
-          : await readWecomTodos(this.ctx, signal)
-      } else if (node.kind === 'action' && node.action === 'demo.wecom.todos') output = createDemoTodos(input)
-      else if (node.kind === 'condition') {
+          : await this.actionRegistry.execute(node.action, input, { signal }, true)
+      } else if (node.kind === 'condition') {
         const matches = node.operator === 'exists' ? input !== undefined
           : node.operator === 'eq' ? input === JSON.parse(node.expected) : input !== JSON.parse(node.expected)
         variables.push(variable(`dh_gate_${index}`, matches))
         output = { result: matches }
-      } else if (node.kind === 'action' && node.action === 'core.echo') output = { result: input ?? null }
-      else throw new Error('CONNECTOR_NOT_CONFIGURED')
+      } else if (node.kind === 'action') output = await this.actionRegistry.execute(node.action, input, { signal }, true)
+      else throw new Error('WORKFLOW_ACTIVITY_UNKNOWN')
       signal.throwIfAborted()
       variables.push(variable(resultKey(index), JSON.stringify(output)))
       await this.api.request(`external-job-api/acquire/jobs/${encode(jobId)}/complete`, 'POST', { workerId: this.workerId, variables })

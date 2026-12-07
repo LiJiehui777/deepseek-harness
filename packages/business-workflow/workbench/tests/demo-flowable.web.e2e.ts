@@ -1,6 +1,6 @@
-/** Built demo UI and real Flowable routing; only model responses are fixtures. */
+/** Built demo UI and both execution engines; only model responses are fixtures. */
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
@@ -8,12 +8,9 @@ import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from '../../../../apps/web/tests/scaffold.ts'
-import { REPO_ROOT } from '../../../../apps/web/tests/support.ts'
-import { FlowableClient, string } from '../src/host/flowable.ts'
+import { baseUrl, clearWorkflowTenant, engines, password, workflowOverlay } from './workflow-web-overlay.ts'
 import type { ProcessId } from '../src/shared/runtime.ts'
 
-const baseUrl = process.env.DSH_FLOWABLE_TEST_URL
-const password = process.env.DSH_FLOWABLE_TEST_PASSWORD
 const MODE = webSnapshotMode()
 const prompts = JSON.parse(await readFile(join(import.meta.dirname, 'expected/demo-prompts.expected.json'), 'utf8')) as { zh: string[] }
 const zh = {
@@ -48,17 +45,12 @@ class DemoModel extends LlmAdapter {
   }
 }
 
-describe.skipIf(!baseUrl || !password || MODE === 'record')('simulated WeCom risk review in Flowable', () => {
-  it('routes both cases, pauses risk review before the brief, and preserves the final human gate', async () => {
+describe.each(engines)('simulated WeCom risk review in %s', (engine) => {
+  it.skipIf(MODE === 'record' || (engine === 'flowable' && (!baseUrl || !password)))('routes both cases, pauses risk review before the brief, and preserves the final human gate', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'dh-todo-demo-'))
     const tenant = `dh-demo-${randomUUID().slice(0, 12)}`
-    const overlayPath = join(folder, 'cordis.yml')
-    const overlay = (await readFile(join(REPO_ROOT, 'apps/cli/config/examples/ztt/cordis.yml'), 'utf8'))
-      .replace('passwordEnv: DH_FLOWABLE_PASSWORD', 'passwordEnv: DSH_FLOWABLE_TEST_PASSWORD')
-      .replace('tenantId: dh-business', `tenantId: ${tenant}`)
-      .replace('baseUrl: http://127.0.0.1:8082/flowable-rest/', `baseUrl: ${baseUrl}`)
-    await writeFile(overlayPath, overlay + '\n- id: agent-default-model\n  config:\n    provider: todo-demo-fixture\n    model: fixture\n')
-    const scaffold = await launchWebScaffold({ extraOverlayPath: overlayPath })
+    const overlay = await workflowOverlay(folder, tenant, engine, 'todo-demo-fixture')
+    const scaffold = await launchWebScaffold({ extraOverlayPath: overlay })
     const model = new DemoModel()
     const unregister = scaffold.ctx.llm.registerAdapter(['todo-demo-fixture'], model)
     const browser = await chromium.launch()
@@ -78,6 +70,7 @@ describe.skipIf(!baseUrl || !password || MODE === 'record')('simulated WeCom ris
       await panel.getByRole('button', { name: zh.startPublished, exact: true }).click()
       await panel.getByRole('button', { name: zh.engineApprove, exact: true }).waitFor()
       const id = await panel.locator('[data-engine-process]').getAttribute('data-engine-process') as ProcessId
+      if (engine === 'typescript') expect(id).toMatch(/^ts-/u)
       let run = await scaffold.ctx.businessWorkflows.detail(id)
       expect(run.items[0]?.nodeId).toBe('wecom-todos-demo-4')
       expect(run.results.find(row => row.nodeId === 'wecom-todos-demo-1')?.json).toContain('"simulation":true')
@@ -86,7 +79,7 @@ describe.skipIf(!baseUrl || !password || MODE === 'record')('simulated WeCom ris
       await panel.locator('summary').filter({ hasText: '规则判断：是否逾期或缺资料' }).waitFor()
       await panel.locator('summary').filter({ hasText: zh.demoClassify }).click()
       const aria = await captureStableAria(page, '[data-business-workflow-view]', scaffold.workspaceCwd)
-      await compareOrRefreshGolden(join(import.meta.dirname, 'expected/demo-risk-review.expected.md'), aria, MODE)
+      if (engine === 'flowable') await compareOrRefreshGolden(join(import.meta.dirname, 'expected/demo-risk-review.expected.md'), aria, MODE)
       await panel.getByRole('button', { name: zh.engineApprove, exact: true }).click()
       await expect.poll(async () => (await scaffold.ctx.businessWorkflows.detail(id)).items[0]?.nodeId,
         { timeout: 30000 }).toBe('wecom-todos-demo-6')
@@ -112,11 +105,7 @@ describe.skipIf(!baseUrl || !password || MODE === 'record')('simulated WeCom ris
       await browser.close()
       unregister()
       await scaffold.close()
-      const api = new FlowableClient({ baseUrl: baseUrl ?? '', username: 'dh-workflow', requestTimeoutMs: 5000 },
-        () => Promise.resolve(password ?? ''), new AbortController().signal)
-      for (const deployment of await api.list(`service/repository/deployments?tenantId=${tenant}&size=100`)) {
-        await api.request(`service/repository/deployments/${string(deployment.id)}?cascade=true`, 'DELETE')
-      }
+      await clearWorkflowTenant(tenant, engine)
       await rm(folder, { recursive: true, force: true })
     }
   }, 90000)

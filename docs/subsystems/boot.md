@@ -141,6 +141,13 @@ Holds what CLI app plugins register: for each plugin, the CLI path the model rea
 runRegistered(packageName: string, args: readonly string[], signal: AbortSignal): Promise<CliCommandResult> | undefined
 
 /**
+ * Read the registered connector's account phase without exposing its account or credentials.
+ * @param packageName - exact connector package.
+ * @returns the latest phase, or undefined if disabled or absent.
+ */
+registeredAccountPhase(packageName: string): ConnectorAccountDisplay['phase'] | undefined
+
+/**
  * Register the calling plugin's CLI and account: add the CLI's absolute path to required runtime context, run the
  * plugin's account operations one at a time, and show the account on the Plugins page while `connectorAccounts` is
  * loaded. With a `prepare` step, the path stays out of runtime context while the step reports that something is

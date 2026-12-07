@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/business-workflow/runtime-sqlite/README.md
+/:
+  en: e9009b29f16491c4
+  zh: 87aef29ca0aff1d0
+/deepseek-ai-dsh-business-workflow-runtime-sqlite:
+  en: 1e6ed4b329f36df1
+  zh: 9c4fb966fc0b285c
+/deepseek-ai-dsh-business-workflow-runtime-sqlite/summary:
+  en: 9810dc27563fd338
+  zh: 50c1412a7badd859
+/deepseek-ai-dsh-business-workflow-runtime-sqlite/table-of-contents:
+  en: 2e89ddb1e73218cb
+  zh: 65e6e399d6b474c7
+/deepseek-ai-dsh-business-workflow-runtime-sqlite/use-this-package:
+  en: 601533c5012bb197
+  zh: 650168a12dae1b17
+/deepseek-ai-dsh-business-workflow-runtime-sqlite/model-experience:
+  en: 5abe82da3f73e0c8
+  zh: 96db83f292790de0
+/deepseek-ai-dsh-business-workflow-runtime-sqlite/model-experience/kv-cache-effect:
+  en: 225042a546804cbb
+  zh: 9de102b17eabb3e5
+/deepseek-ai-dsh-business-workflow-runtime-sqlite/known-limitations-and-deferred-work:
+  en: ef1b183c89a295ed
+  zh: 1d4fc9692e1a61b4
+/deepseek-ai-dsh-business-workflow-runtime-sqlite/known-limitations-and-deferred-work/dev-note:
+  en: b99806a0c4d2e23c
+  zh: 36b3418c8455c061

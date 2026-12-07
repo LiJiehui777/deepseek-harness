@@ -1,0 +1,26 @@
+# Use after --patch ztt. Only native workflow checkpoints use the SQLite backend.
+- insert:
+    - id: workflow-storage-sqlite
+      name: '@deepseek-ai/dsh-storage-sqlite'
+      config:
+        path: !!js dshHomePath('business-workflows.sqlite')
+- id: storage-domain
+  config:
+    backend: json
+    routes:
+      business_workflow_runtime: sqlite
+- id: business-workflow-workbench
+  disabled: false
+  config:
+    engine: typescript
+    maxConcurrentSteps: 8
+    tenantId: dh-business
+    # Optional legacy connection. Remove these three fields together for a TS-only Host.
+    baseUrl: http://127.0.0.1:8082/flowable-rest/
+    username: dh-workflow
+    passwordEnv: DH_FLOWABLE_PASSWORD
+    requestTimeoutMs: 15000
+    pollIntervalMs: 1000
+    analysisTimeoutMs: 180000
+    lockDurationMs: 300000
+    maxTemplates: 32

@@ -202,6 +202,7 @@ export function startConnection(
   }
 
   function clearTools(): void {
+    status.setHostTools([])
     for (const dispose of disposers.values()) {
       try { dispose() }
       catch (error) {
@@ -240,6 +241,7 @@ export function startConnection(
           ...binding.redacting ? { redact: (text: string) => binding.redact(text) } : {},
           ...loader === undefined ? {} : { loader },
           registrar: status,
+          publishHostTools: (tools) => { status.setHostTools(tools) },
         }, disposers, () => isCurrent(record))
       })
     })

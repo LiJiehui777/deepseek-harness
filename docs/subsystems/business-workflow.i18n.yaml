@@ -3,11 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/business-workflow.md
 /business-workflows:
-  en: aa97e96b2fe425d0
-  zh: a95ecff5130963ad
+  en: c56afed51a7eab88
+  zh: 642167545b6441df
 /business-workflows/draft-data:
   en: e9fb975881469723
   zh: 826bbad42e075b63
 /business-workflows/runtime-projections:
-  en: e7d48a6965e117c5
-  zh: 7637845c72681c5c
+  en: 07be7407078683be
+  zh: cf30cc2a7e26d979
+/business-workflows/host-action-registry:
+  en: d937ca6af56eb972
+  zh: 338bc2a5e422e541

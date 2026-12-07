@@ -16,6 +16,12 @@
       "path": "../../../vendor/schemastery"
     },
     {
+      "path": "../core"
+    },
+    {
+      "path": "../runtime-sqlite"
+    },
+    {
       "path": "../../util/brand"
     },
     {
@@ -26,6 +32,9 @@
     },
     {
       "path": "../../connector/cli-account"
+    },
+    {
+      "path": "../../mcp/mcp-manager"
     },
     {
       "path": "../../credentials/credentials"

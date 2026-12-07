@@ -575,8 +575,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'businessWorkflows',
-    summary: 'Flowable owns state; the Host only handles work the engine has made current.',
-    description: 'Flowable owns state; the Host only handles work the engine has made current.',
+    summary: 'Route each authorized request to the engine that owns its publication or instance.',
+    description: 'Route each authorized request to the engine that owns its publication or instance.',
     methods: [
       {
         signature: '@Remote async conversationWorkflow(sessionId: SessionId): Promise<ConversationWorkflowState>',
@@ -653,8 +653,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when an Agent calls this operator entry instead of the selected-workflow tool.'],
       },
       {
+        signature: '@Remote actions(): Promise<WorkflowActionView[]>',
+        description: 'List the registered action descriptions and their current availability.',
+        parameters: [],
+        returns: 'browser-safe action metadata.',
+      },
+      {
         signature: '@Remote async health(): Promise<EngineHealth>',
-        description: 'Read engine version; credentials stay on the Host.',
+        description: 'Read the configured launch engine; legacy credentials stay on the Host.',
         parameters: [],
         returns: 'connection facts.',
       },
@@ -666,7 +672,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async start(request: StartProcessRequest): Promise<ProcessDetail>',
-        description: 'Start a pinned revision in Flowable; concurrent same-key requests on this Host share creation.',
+        description: 'Start a pinned draft in the configured engine; same-key requests share creation.',
         parameters: [{ name: 'request', description: 'draft JSON, JSON inputs, and delivery identity.' }],
         returns: 'engine-owned run.',
         throws: ['when an Agent calls this operator entry instead of the selected-workflow tool.'],
@@ -688,6 +694,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Deliver an operator-confirmed event to a current receive task.',
         parameters: [{ name: 'id', description: 'owning process.' }, { name: 'executionId', description: 'current receive execution.' }],
         returns: 'refreshed state.',
+      },
+      {
+        signature: '@Remote async retryStep(id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions): Promise<ProcessDetail>',
+        description: 'Retry the exact failed native step as the authenticated DH operator.',
+        parameters: [{ name: 'id', description: 'owned process.' }, { name: 'receipt', description: 'failed-step receipt shown in the UI.' }, { name: 'options', description: 'explicit confirmation for an uncertain external write.' }],
+        returns: 'the requeued process.',
+      },
+      {
+        signature: '@Remote async retryFromConversation(sessionId: SessionId, id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions): Promise<ProcessDetail>',
+        description: 'Retry a failed step owned by this local conversation.',
+        parameters: [{ name: 'sessionId', description: 'current local conversation.' }, { name: 'id', description: 'exact process owned by that conversation.' }, { name: 'receipt', description: 'failed-step receipt shown in the UI.' }, { name: 'options', description: 'explicit confirmation for an uncertain external write.' }],
+        returns: 'the requeued process.',
       },
       {
         signature: '@Remote async cancel(id: ProcessId): Promise<ProcessDetail>',
@@ -733,6 +751,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Run a Host-owned operation with the executable and account of an enabled connector.',
         parameters: [{ name: 'packageName', description: 'the exact connector package chosen by the Host.' }, { name: 'args', description: 'arguments provided by the Host operation.' }, { name: 'signal', description: 'cancellation of that operation.' }],
         returns: 'the bounded CLI result, or undefined when the connector is not registered.',
+      },
+      {
+        signature: 'registeredAccountPhase(packageName: string): ConnectorAccountDisplay[\'phase\'] | undefined',
+        description: 'Read the registered connector\'s account phase without exposing its account or credentials.',
+        parameters: [{ name: 'packageName', description: 'exact connector package.' }],
+        returns: 'the latest phase, or undefined if disabled or absent.',
       },
       {
         signature: 'register<Account, Kind extends string, Phase extends string, Command extends string, Key extends string>( registration: CliAccountRegistration<Account, Kind, Phase, Command, Key>, ): CliAccountHandle<Account, Kind, Phase, Command>',
@@ -3115,6 +3139,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'async signOut(name: string): Promise<void>',
         description: 'Drain authorization, probes, and connections before deleting the local grant; retain client registration. A configuration change before deletion preserves the grant and rejects.',
         parameters: [{ name: 'name', description: 'configured or registered OAuth entry; cleanup failure preserves the grant and blocks replacement.' }],
+      },
+      {
+        signature: 'workflowTools(): Array<{ server: string; tool: McpWorkflowTool }>',
+        description: 'Current inline tools available to trusted Host consumers, with exact server keys.',
+        parameters: [],
+        returns: 'only the enabled entries that own a connected generation.',
       },
     ],
   },
@@ -6599,6 +6629,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'name', description: 'the configured `servers` key or registered name.' }, { name: 'status', description: 'the status now current for that server.' }],
   },
   {
+    name: 'mcp-manager/tools-changed',
+    mode: 'parallel',
+    signature: '\'mcp-manager/tools-changed\'(): void | Promise<void>',
+    summary: 'The connected tools offered to Host workflows changed.',
+    description: 'The connected tools offered to Host workflows changed. @mode parallel',
+    parameters: [],
+  },
+  {
     name: 'permission-presets/catalog-changed',
     mode: 'emit',
     signature: '\'permission-presets/catalog-changed\'(): void',
@@ -8256,11 +8294,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EngineHealth',
-    declaration: 'export interface EngineHealth {\n    connected: boolean;\n    version: string;\n    error: string;\n    refreshIntervalMs: number;\n}',
+    declaration: 'export interface EngineHealth {\n    engine?: \'typescript\';\n    connected: boolean;\n    version: string;\n    error: string;\n    refreshIntervalMs: number;\n}',
   },
   {
     name: 'EngineWorkItem',
-    declaration: 'export interface EngineWorkItem {\n    id: WorkItemId;\n    nodeId: string;\n    name: string;\n    kind: \'human\' | \'wait\' | \'agent\' | \'action\' | \'condition\';\n    status: \'waiting\' | \'executing\' | \'unavailable\' | \'failed\';\n    error: string;\n}',
+    declaration: 'export interface EngineWorkItem {\n    id: WorkItemId;\n    nodeId: string;\n    name: string;\n    kind: \'human\' | \'wait\' | \'agent\' | \'action\' | \'condition\';\n    status: \'waiting\' | \'executing\' | \'unavailable\' | \'failed\';\n    error: string;\n    retryable?: boolean;\n    uncertainStep?: boolean;\n}',
   },
   {
     name: 'EnteredWorktree',
@@ -9644,7 +9682,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'McpConnectionStatusHandle',
-    declaration: 'export interface McpConnectionStatusHandle {\n    current(): McpConnectionStatus;\n    closure(): McpCloseResult;\n    onChange(callback: (status: McpConnectionStatus) => void | Promise<void>): () => void;\n    registers(definition: ToolDefinition): boolean;\n}',
+    declaration: 'export interface McpConnectionStatusHandle {\n    current(): McpConnectionStatus;\n    closure(): McpCloseResult;\n    onChange(callback: (status: McpConnectionStatus) => void | Promise<void>): () => void;\n    registers(definition: ToolDefinition): boolean;\n    hostTools?(): readonly McpWorkflowTool[];\n}',
   },
   {
     name: 'McpManagedServerStatus',
@@ -9705,6 +9743,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'McpServerRegistration',
     declaration: 'export type McpServerRegistration = Omit<EntryInput, \'enabled\'>;',
+  },
+  {
+    name: 'McpWorkflowTool',
+    declaration: 'export interface McpWorkflowTool {\n    readonly name: string;\n    readonly title: string;\n    readonly description: string;\n    readonly inputSchema: Record<string, unknown>;\n    readonly outputSchema: Record<string, unknown>;\n    readonly readOnlyHint: boolean;\n    acceptsInput(input: unknown): boolean;\n    invoke(input: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;\n}',
   },
   {
     name: 'Mergeability',
@@ -10733,6 +10775,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RetryPolicyConfig',
     declaration: 'export type RetryPolicyConfig = NormalRetryPolicyConfig | AlwaysRetryPolicyConfig;',
+  },
+  {
+    name: 'RetryWorkflowStepOptions',
+    declaration: 'export interface RetryWorkflowStepOptions {\n    confirmUncertain?: boolean;\n}',
   },
   {
     name: 'ReviewDecision',
@@ -13055,6 +13101,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WeeklyScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'weekly\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly time: string;\n    readonly timeZone: string;\n    readonly weekdays: number[];\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'WorkflowActionCategory',
+    declaration: 'export type WorkflowActionCategory = \'builtin\' | \'connector\' | \'mcp\' | \'subworkflow\';',
+  },
+  {
+    name: 'WorkflowActionDescriptor',
+    declaration: 'export interface WorkflowActionDescriptor {\n    readonly id: string;\n    readonly category: WorkflowActionCategory;\n    readonly provider: string;\n    readonly title: WorkflowActionText;\n    readonly description: WorkflowActionText;\n    readonly sideEffect: WorkflowSideEffect;\n    readonly replayOnRestart: boolean;\n    readonly inputSchema: Record<string, unknown>;\n    readonly outputSchema: Record<string, unknown>;\n    readonly available: boolean;\n    readonly unavailableReason?: string;\n}',
+  },
+  {
+    name: 'WorkflowActionText',
+    declaration: 'export type WorkflowActionText = {\n    readonly zh: string;\n    readonly en: string;\n};',
+  },
+  {
+    name: 'WorkflowActionView',
+    declaration: 'export interface WorkflowActionView extends Omit<WorkflowActionDescriptor, \'inputSchema\' | \'outputSchema\'> {\n    inputSchemaJson: string;\n    outputSchemaJson: string;\n}',
+  },
+  {
     name: 'WorkflowAgentEndInfo',
     declaration: 'export interface WorkflowAgentEndInfo extends WorkflowAgentInfo {\n    outcome: WorkflowAgentOutcome;\n}',
   },
@@ -13084,7 +13146,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowPublication',
-    declaration: 'export interface WorkflowPublication {\n    version: number;\n    definitionId: string;\n    draftJson: string;\n    publishedAt: string;\n}',
+    declaration: 'export interface WorkflowPublication {\n    version: number;\n    definitionId: string;\n    draftJson: string;\n    publishedAt: string;\n    requiredActions?: string[] | undefined;\n    maxSideEffect?: \'read\' | \'write\' | undefined;\n    executionGraphJson?: string | undefined;\n}',
   },
   {
     name: 'WorkflowResult',
@@ -13105,6 +13167,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkflowRunInfo',
     declaration: 'export interface WorkflowRunInfo {\n    id: WorkflowRunId;\n    meta: WorkflowMeta;\n}',
+  },
+  {
+    name: 'WorkflowSideEffect',
+    declaration: 'export type WorkflowSideEffect = \'read\' | \'write\';',
   },
   {
     name: 'WorkflowStartRequest',

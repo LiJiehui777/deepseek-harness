@@ -543,6 +543,9 @@ importers:
       '@deepseek-ai/dsh-skill-office':
         specifier: workspace:*
         version: link:../../packages/skill/skill-office
+      '@deepseek-ai/dsh-storage-sqlite':
+        specifier: workspace:*
+        version: link:../../packages/storage/storage-sqlite
       '@deepseek-ai/dsh-terminal':
         specifier: workspace:*
         version: link:../../packages/terminal/terminal
@@ -3815,11 +3818,39 @@ importers:
         specifier: 0.2.4
         version: 0.2.4
 
+  packages/business-workflow/core:
+    dependencies:
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+
+  packages/business-workflow/runtime-sqlite:
+    dependencies:
+      '@deepseek-ai/dsh-business-workflow-core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-storage-domain':
+        specifier: workspace:*
+        version: link:../../storage/storage-domain
+
   packages/business-workflow/workbench:
     dependencies:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@deepseek-ai/dsh-business-workflow-core':
+        specifier: workspace:*
+        version: link:../core
+      '@deepseek-ai/dsh-business-workflow-runtime-sqlite':
+        specifier: workspace:*
+        version: link:../runtime-sqlite
       '@deepseek-ai/dsh-cli-account':
         specifier: workspace:*
         version: link:../../connector/cli-account
@@ -3878,6 +3909,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@deepseek-ai/dsh-mcp-manager':
+        specifier: workspace:*
+        version: link:../../mcp/mcp-manager
       '@deepseek-ai/dsh-scope':
         specifier: workspace:*
         version: link:../../core/scope
@@ -3890,9 +3924,15 @@ importers:
       '@deepseek-ai/dsh-session-query':
         specifier: workspace:*
         version: link:../../session-query/session-query
+      '@deepseek-ai/dsh-storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
       '@deepseek-ai/dsh-storage-domain':
         specifier: workspace:*
         version: link:../../storage/storage-domain
+      '@deepseek-ai/dsh-storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
       '@deepseek-ai/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt

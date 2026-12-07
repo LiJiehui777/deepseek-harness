@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/business-workflow/workbench/README.md
 /:
-  en: 882c28b306de6d98
-  zh: 3db29bcf69b805c4
+  en: 709b2e08d00d64ef
+  zh: d699835179c4a1d9
 /deepseek-ai-dsh-business-workflow-workbench:
   en: 36cebfe3470f70fc
   zh: 0eec07efb1593267
 /deepseek-ai-dsh-business-workflow-workbench/summary:
-  en: 199a583b95121e01
-  zh: 1200bb743b69df33
+  en: 36a128422e7f3770
+  zh: 86791e8607d19147
 /deepseek-ai-dsh-business-workflow-workbench/table-of-contents:
   en: d1be9432d713a7f9
   zh: 27e52f3e6d567466
 /deepseek-ai-dsh-business-workflow-workbench/use-this-package:
-  en: 24e0eb8dadb36fc6
-  zh: ea68169e49a9dd0b
+  en: dc371124e219effd
+  zh: 413be7ce1c186784
 /deepseek-ai-dsh-business-workflow-workbench/execution-semantics:
-  en: 39cc21d3888f73f8
-  zh: a8f8beade1587cd1
+  en: 1d2906a611da4877
+  zh: 8a7ee1d0e9e4fcbd
 /deepseek-ai-dsh-business-workflow-workbench/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -57,7 +57,7 @@
   en: 457851b208ab9406
   zh: c379d8df1e249410
 /deepseek-ai-dsh-business-workflow-workbench/known-limitations-and-deferred-work:
-  en: 167e8f2e334ee529
+  en: ca7c59d4aa5714bd
   zh: 7dd3692ae632d2a2
 /deepseek-ai-dsh-business-workflow-workbench/known-limitations-and-deferred-work/dev-note:
   en: ef9d886ff44d6d4f

@@ -45,6 +45,8 @@ export interface ToolBridgeOptions {
   loader?: McpToolLoader
   /** Registers the generation's tools and records them for the instance's status handle. */
   registrar: McpToolRegistrar
+  /** Host-only projections of accepted inline callable tools. */
+  publishHostTools?(tools: readonly McpWorkflowTool[]): void
   /** Supervised connection: lets a call the server refused for its session be sent once more after the reconnect. */
   recovery?: McpCallRecovery
 }
@@ -52,11 +54,23 @@ export interface ToolBridgeOptions {
 /**
  * One attempt of an upstream tool call on the connection generation that listed the tool.
  * @param args - model arguments admitted by the ToolRuntime.
- * @param execution - exact ToolRuntime invocation, including its Agent and cancellation.
+ * @param execution - cancellation for this one call.
  * @returns the raw MCP result. Rejects with {@link McpSessionRefused} when the server refused the attempt's own
  *   request because it no longer knows the session.
  */
-export type McpToolSend = (args: Record<string, unknown>, execution: ToolExecution) => Promise<unknown>
+export type McpToolSend = (args: Record<string, unknown>, execution: Pick<ToolExecution, 'signal'>) => Promise<Awaited<ReturnType<Client['callTool']>>>
+
+/** A live, single-attempt inline call for trusted Host consumers of a managed connection. */
+export interface McpWorkflowTool {
+  readonly name: string
+  readonly title: string
+  readonly description: string
+  readonly inputSchema: Record<string, unknown>
+  readonly outputSchema: Record<string, unknown>
+  readonly readOnlyHint: boolean
+  acceptsInput(input: unknown): boolean
+  invoke(input: Record<string, unknown>, signal: AbortSignal): Promise<unknown>
+}
 
 /** What a request reports when the server refused it for its session and no second attempt returned a result. */
 const SESSION_EXPIRED_NOT_RUN = 'MCP server session expired; this call was not run. A new call may succeed after the client reconnects. State the server kept for the expired session may be lost.'
@@ -200,10 +214,12 @@ export async function syncTools(
   // Phase 1: fetch and build the next generation without touching the registry.
   const definitions = new Map<string, { rawName: string; definition: ToolDefinition }>()
   const sends = new Map<string, McpToolSend>()
+  const hostTools: McpWorkflowTool[] = []
   const response = client.getServerCapabilities()?.tools === undefined
     ? { tools: [] }
     : await client.listTools(undefined, { cacheMode: 'refresh', signal: opts.signal })
   const outputValidators = new AjvJsonSchemaValidator()
+  const inputValidators = new AjvJsonSchemaValidator()
   for (const tool of response.tools) {
     const publicName = publicToolName(opts.serverName, tool.name)
     if (definitions.has(publicName)) {
@@ -253,6 +269,10 @@ export async function syncTools(
       if (opts.redact === undefined) return result
       return { isError: true, content: [{ type: 'text', text: opts.redact(extractText(result.content as JsonValue[], tool.name)) }] }
     }
+    if (opts.publishHostTools && tool.execution?.taskSupport !== 'required') {
+      const hostTool = createHostTool(inputValidators, tool, send, opts.redact)
+      if (hostTool) hostTools.push(hostTool)
+    }
     sends.set(tool.name, send)
     definitions.set(publicName, { rawName: tool.name, definition: createMcpToolDefinition(ctx, {
       name: publicName,
@@ -296,7 +316,44 @@ export async function syncTools(
     throw new McpToolRegistrationError('MCP tool registration failed', { cause: error })
   }
   opts.recovery?.publish(sends)
+  opts.publishHostTools?.(hostTools)
   return disposers
+}
+
+// Known transport credentials are removed from schema annotations and result strings before they leave the Host.
+function redactHostValue(value: unknown, redact: (text: string) => string): unknown {
+  if (typeof value === 'string') return redact(value)
+  if (Array.isArray(value)) return value.map(entry => redactHostValue(entry, redact))
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [redact(key), redactHostValue(entry, redact)]))
+}
+
+function createHostTool(validators: AjvJsonSchemaValidator, tool: Tool, send: McpToolSend,
+  redact?: (text: string) => string): McpWorkflowTool | undefined {
+  let validate: ReturnType<AjvJsonSchemaValidator['getValidator']>
+  try { validate = validators.getValidator(tool.inputSchema as JsonSchemaType) } catch { return undefined }
+  const title = tool.title ?? tool.annotations?.title ?? tool.name
+  const description = tool.description ?? ''
+  const output = tool.outputSchema ?? { type: 'object', properties: { text: { type: 'string' } } }
+  const acceptsInput = (value: unknown): boolean => {
+    try { return validate(value).valid } catch { return false }
+  }
+  return {
+    name: tool.name, title: (redact?.(title) ?? title).slice(0, 256), description: (redact?.(description) ?? description).slice(0, 2048),
+    inputSchema: redact ? redactHostValue(tool.inputSchema, redact) as Record<string, unknown> : tool.inputSchema,
+    outputSchema: redact ? redactHostValue(output, redact) as Record<string, unknown> : output,
+    readOnlyHint: tool.annotations?.readOnlyHint === true,
+    acceptsInput,
+    async invoke(input, signal) {
+      if (!acceptsInput(input)) throw new McpToolError('MCP tool input does not match its schema', 'MCP_TOOL_ERROR')
+      const result = await send(input, { signal })
+      if (result.isError === true) throw new McpToolError('MCP tool returned an error', 'MCP_TOOL_ERROR')
+      const projected = result.structuredContent ?? {
+        text: result.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'),
+      }
+      return redact ? redactHostValue(projected, redact) : projected
+    },
+  }
 }
 
 /**

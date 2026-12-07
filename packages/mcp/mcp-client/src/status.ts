@@ -1,5 +1,6 @@
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { McpWorkflowTool } from './tools.ts'
 import type { McpCloseResult, McpConnectionStatus } from './types.ts'
 
 /**
@@ -39,6 +40,8 @@ export interface McpConnectionStatusHandle {
    * @returns whether the definition is one of this instance's live registrations.
    */
   registers(definition: ToolDefinition): boolean
+  /** Inline tools that belong to the current connection generation. */
+  hostTools?(): readonly McpWorkflowTool[]
 }
 
 /** Registers tool definitions on behalf of one instance and records them while they stay registered. */
@@ -55,9 +58,15 @@ export interface McpToolRegistrar {
 /** Writable status cell retained across supervisors on the same Fiber. */
 export class McpStatusCell implements McpConnectionStatusHandle, McpToolRegistrar {
   private value: McpConnectionStatus = { state: 'connecting', attempt: 0 }
+  private tools: readonly McpWorkflowTool[] = []
   private closeResult: McpCloseResult = { closeConfirmed: true }
   /** Live registrations by definition; on-demand loading registers one definition once per loading Agent. */
   private readonly registrations = new Map<ToolDefinition, Set<object>>()
+
+  hostTools(): readonly McpWorkflowTool[] { return this.tools }
+
+  /** Replace the Host tool view before the supervisor publishes its next status. */
+  setHostTools(tools: readonly McpWorkflowTool[]): void { this.tools = tools }
 
   registers(definition: ToolDefinition): boolean {
     return this.registrations.has(definition)

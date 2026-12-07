@@ -11,6 +11,8 @@ kind: "package-reference"
 
 `dsh-mcp-manager` 管理一组实时 MCP 服务器，来源有两个：其 profile 条目 `config.servers` 中的条目（可通过 Settings 编辑），以及插件和 `@deepseek-ai/dsh-mcp-manager/server` 行在自身生命周期内注册的条目。管理器为每个启用的条目挂载一个 `dsh-mcp-client` 实例，并随任一来源变化实时增加、重建、停用与移除实例。`ctx.mcpManager` 汇总每台服务器的连接状态，`restart` 恢复重连预算耗尽的服务器，`probe` 在不触碰活动实例的情况下测试一个条目，`watch` 向 Remote 客户端推送服务器列表。`${credential:REF}` 模板让密钥不进入条目；mcp-client 在各实例内部处理凭据轮换。
 
+受信任的 Host 可通过 `workflowTools()` 获取当前可直接调用的工具，并订阅 `mcp-manager/tools-changed`。该视图也包含 Agent 按需加载的工具，每项保留确切的服务器和工具名称，并通过当前连接执行一次调用。
+
 ## 目录
 
 - [使用本包](#use-this-package)

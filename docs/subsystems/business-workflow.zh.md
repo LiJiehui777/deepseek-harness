@@ -2,7 +2,7 @@
 
 [English](business-workflow.md) | 中文
 
-[business-workflow 包组](../../packages/business-workflow/README.zh.md)定义浏览器编排的业务流程及其 Flowable 执行，与[模型编写的工作流脚本](workflow.zh.md)独立。Flowable 持有持久实例状态，DH 分析 Session 持有模型对话记录。[包参考](../../packages/business-workflow/workbench/README.zh.md)定义部署、支持的节点及操作人权限。
+[business-workflow 包组](../../packages/business-workflow/README.zh.md)定义浏览器编排的业务流程及其 Flowable 和 TS 执行，与[模型编写的工作流脚本](workflow.zh.md)独立。各引擎持久保存自己的实例状态，DH 分析 Session 持有模型对话记录。[包参考](../../packages/business-workflow/workbench/README.zh.md)定义部署、支持的节点及操作人权限。
 
 ## 草稿数据
 
@@ -10,14 +10,14 @@
 
 ## 运行时投影
 
-浏览器安全的[运行时类型](../../packages/business-workflow/workbench/src/shared/runtime.ts)通过已认证的 `businessWorkflows` Remote 命名空间投影 Flowable 状态。
+浏览器安全的[运行时类型](../../packages/business-workflow/workbench/src/shared/runtime.ts)通过已认证的 `businessWorkflows` Remote 命名空间投影两种引擎的状态。
 
 | 类型 | 字段与语义 |
 |---|---|
 | `ProcessId`、`WorkItemId` | 不透明的品牌化引擎编号；任务编号本身不授予权限。 |
 | `StartProcessRequest` | `requestId` 标识启动请求，`draftJson` 固定版本，`inputJson` 提供 JSON 对象。 |
 | `WorkflowTemplate` | 服务端持有的 `id`、`tenantId`、`revision`、`lastVersion`、可编辑 `draftJson`、`updatedAt`，以及可为空的当前 `published` 快照。 |
-| `WorkflowPublication` | 单调递增的 `version`、确切引擎 `definitionId`、固定 `draftJson` 及 `publishedAt`。 |
+| `WorkflowPublication` | 单调递增的 `version`、确切引擎 `definitionId`、固定 `draftJson` 及 `publishedAt`。  新发布版本还固定动作依赖、读写属性及 TS 执行图。 |
 | `SaveTemplateRequest` | `id`、`expectedRevision`（零表示新建）及可编辑 `draftJson`；冲突会拒绝。 |
 | `StartPublishedRequest` | 模板 `id`、当前 `version`、投递 `requestId` 及 `inputJson`；只接受声明的标量输入。 |
 | `WorkflowChoice` | 已发布的 `id`、固定 `version` 及显示名称 `name`；选择器不增加连接器权限。 |
@@ -27,12 +27,18 @@
 | `ConversationReviews` | 最早的 30 项当前人工任务、完整待审数量、已关联的 `following` 实例、刷新间隔及引擎错误；不依赖当前绑定。 |
 | `ConversationFollow` | 所属实例编号与名称、当前步骤及 running/human/wait/settling/blocked 阶段；从引擎投影，不通过模型轮询。 |
 | `ConversationReviewDetail` | 实例保存的依据及人工节点准确的 `inputJson`；输入为 null 表示选定任务已结束。 |
-| `EngineHealth` | `connected`、`version`、`error` 及 Host 选定的浏览器刷新间隔。 |
+| `WorkflowActionView` | 当前动作编号、来源、双语名称、可用性及读写属性。输入和输出 Schema 以 JSON 字符串传递。 |
+| `RetryWorkflowStepOptions` | 本机操作人核对外部写入后的确认。失败步骤的回执单独传递。 |
+| `EngineHealth` | `connected`、`version`、`error` 、可选的引擎类型及 Host 选定的浏览器刷新间隔。 |
 | `ProcessSummary` | 实例编号、名称、`running`／`completed`／`canceled` 状态、开始及结束时间。列表返回本部署最新的 30 条实例。 |
 | `ProcessDetail` | 摘要加提交的草稿与输入 JSON、当前任务、已完成节点编号、各节点已保存的输出 JSON，以及 `ownerSessionId`、`workflowId` 和 `workflowVersion`。 |
-| `EngineWorkItem` | 引擎编号、编辑节点编号、名称、类型、等待／执行／不可用／失败状态及不含凭证的错误码。 |
+| `EngineWorkItem` | 引擎编号、编辑节点编号、名称、类型、等待／执行／不可用／失败状态及不含凭证的错误码。 失败的原生节点可带 `retryable`，写入结果未确认时带 `uncertainStep`。 |
 
 审核和等待方法必须引用本部署实例中对应类型的当前任务，不存在完成任意节点的操作。持久实例与编辑器变更及浏览器预览相互独立。[执行决策](../../.agents/notes/implemented/feature/2026-11-02-flowable-business-execution.zh.md)解释引擎状态归属与分析限制。
+
+## Host 动作注册表
+
+工作台持有 `ctx.workflowActions`。Host 插件在自己的 Cordis 作用域内调用 `register(definition)`，也可调用返回的注销函数提前撤下动作。定义包含动作编号、双语文案、输入输出 Schema、可用性、读写属性和执行函数。`get(id)` 和 `list()` 提供动作描述。`execute(id, input, execution)` 校验参数与结果、检查固定的读写属性，并在动作注销时取消在途调用。接入飞书动作可沿用企微的方式，通过 `ctx.cliAccounts` 运行连接器注册的固定命令。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -46,7 +52,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.businessWorkflows` — `BusinessWorkflows`
 
-Flowable owns state; the Host only handles work the engine has made current.
+Route each authorized request to the engine that owns its publication or instance.
 
 ```ts cordis-catalog
 /** Read a local conversation's workflow binding and current published choices.
@@ -133,7 +139,13 @@ Flowable owns state; the Host only handles work the engine has made current.
 @Remote async startPublished(request: StartPublishedRequest): Promise<ProcessDetail>
 
 /**
- * Read engine version; credentials stay on the Host.
+ * List the registered action descriptions and their current availability.
+ * @returns browser-safe action metadata.
+ */
+@Remote actions(): Promise<WorkflowActionView[]>
+
+/**
+ * Read the configured launch engine; legacy credentials stay on the Host.
  * @returns connection facts.
  */
 @Remote async health(): Promise<EngineHealth>
@@ -145,7 +157,7 @@ Flowable owns state; the Host only handles work the engine has made current.
 @Remote async list(): Promise<ProcessSummary[]>
 
 /**
- * Start a pinned revision in Flowable; concurrent same-key requests on this Host share creation.
+ * Start a pinned draft in the configured engine; same-key requests share creation.
  * @param request - draft JSON, JSON inputs, and delivery identity.
  * @returns engine-owned run.
  * @throws when an Agent calls this operator entry instead of the selected-workflow tool.
@@ -175,6 +187,25 @@ Flowable owns state; the Host only handles work the engine has made current.
  * @returns refreshed state.
  */
 @Remote async arrive(id: ProcessId, executionId: WorkItemId): Promise<ProcessDetail>
+
+/**
+ * Retry the exact failed native step as the authenticated DH operator.
+ * @param id - owned process.
+ * @param receipt - failed-step receipt shown in the UI.
+ * @param options - explicit confirmation for an uncertain external write.
+ * @returns the requeued process.
+ */
+@Remote async retryStep(id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions): Promise<ProcessDetail>
+
+/**
+ * Retry a failed step owned by this local conversation.
+ * @param sessionId - current local conversation.
+ * @param id - exact process owned by that conversation.
+ * @param receipt - failed-step receipt shown in the UI.
+ * @param options - explicit confirmation for an uncertain external write.
+ * @returns the requeued process.
+ */
+@Remote async retryFromConversation(sessionId: SessionId, id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions): Promise<ProcessDetail>
 
 /**
  * Cancel an owned run and drain its current analysis.

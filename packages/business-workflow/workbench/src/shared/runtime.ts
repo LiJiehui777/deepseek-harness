@@ -1,12 +1,15 @@
-/** Browser-safe projections of Flowable-owned process state. */
+import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflow-core'
+/** Browser-safe projections of business workflow execution. */
 import type { Branded } from '@deepseek-ai/dsh-brand'
 
-/** Flowable process instance identity. */
+/** A native or Flowable process instance identity. */
 export type ProcessId = Branded<'BusinessWorkflowProcessId'>
 /** Engine-owned task, execution, or job identity. */
 export type WorkItemId = Branded<'BusinessWorkflowWorkItemId'>
 /** Engine connection facts; credentials never reach the browser. */
 export interface EngineHealth {
+  /** TypeScript when that engine accepts new work. Omitted for legacy Flowable clients. */
+  engine?: 'typescript'
   connected: boolean
   version: string
   error: string
@@ -28,8 +31,10 @@ export interface EngineWorkItem {
   kind: 'human' | 'wait' | 'agent' | 'action' | 'condition'
   status: 'waiting' | 'executing' | 'unavailable' | 'failed'
   error: string
+  retryable?: boolean
+  uncertainStep?: boolean
 }
-/** A run pins its submitted draft and inputs in Flowable variables. */
+/** A run pins its submitted draft and inputs in its owning engine. */
 export interface ProcessDetail extends ProcessSummary {
   draftJson: string
   inputJson: string
@@ -63,6 +68,9 @@ export interface WorkflowPublication {
   definitionId: string
   draftJson: string
   publishedAt: string
+  requiredActions?: string[] | undefined
+  maxSideEffect?: 'read' | 'write' | undefined
+  executionGraphJson?: string | undefined
 }
 /** Optimistic save; zero means create. */
 export interface SaveTemplateRequest {
@@ -128,4 +136,15 @@ export interface ConversationFollow {
 export interface ConversationReviewDetail {
   process: ProcessDetail
   inputJson: string | null
+}
+
+/** The action catalog's Remote projection. Typert transports open JSON Schemas as strings. */
+export interface WorkflowActionView extends Omit<WorkflowActionDescriptor, 'inputSchema' | 'outputSchema'> {
+  inputSchemaJson: string
+  outputSchemaJson: string
+}
+
+/** Operator confirmation for retrying the exact failed step. */
+export interface RetryWorkflowStepOptions {
+  confirmUncertain?: boolean
 }

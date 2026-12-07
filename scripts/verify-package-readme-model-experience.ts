@@ -50,6 +50,8 @@ const NO_MODEL_EXPERIENCE_SECTION: Readonly<Record<string, string>> = {
  * blocks. A package moves on or off this list with its context behavior.
  */
 const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
+  'packages/business-workflow/core': { kind: 'none', reason: 'Execution graph validation and input bindings add no model context.' },
+  'packages/business-workflow/runtime-sqlite': { kind: 'indirect', reason: 'The scheduler invokes analysis through the workbench, which owns all model requests.' },
   'packages/client/ui-brand-ztt': { kind: 'none', reason: 'Product identity changes browser presentation only.' },
   'packages/client/ui-host-return': { kind: 'none', reason: 'Host navigation and identity chrome add no model input.' },
   'packages/client/ui-quality-report': { kind: 'none', reason: 'Report cards render already logged results without creating requests.' },

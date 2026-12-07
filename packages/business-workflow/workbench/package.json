@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-business-workflow-workbench",
-  "description": "Flowable-backed business workflow editor, durable runs, and bounded DH analysis",
+  "description": "Business workflow editor, durable runs, and bounded DH analysis",
   "version": "0.2.2-alpha.3",
   "type": "module",
   "publishConfig": {
@@ -78,13 +78,16 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-mcp-manager": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-agent-default-model": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/dsh-api-remotes": "workspace:*",
+    "@deepseek-ai/dsh-storage": "workspace:*",
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
+    "@deepseek-ai/dsh-storage-sqlite": "workspace:*",
     "@deepseek-ai/dsh-session-query": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
     "@deepseek-ai/dsh-system-prompt": "workspace:*",
@@ -104,6 +107,8 @@
     "lib/typert.remote-client.d.ts"
   ],
   "dependencies": {
+    "@deepseek-ai/dsh-business-workflow-core": "workspace:*",
+    "@deepseek-ai/dsh-business-workflow-runtime-sqlite": "workspace:*",
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-cli-account": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",

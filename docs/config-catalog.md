@@ -516,17 +516,25 @@ export type Config = LocalConfig
 ## `@deepseek-ai/dsh-business-workflow-workbench`
 
 - `inject`: `credentials` · `typert` · `agents` · `agentDefaultModel` · `sessions` · `tools` · `storageDomain` · `systemPrompt`
-- `source`: [`packages/business-workflow/workbench/src/index.ts:40`](../packages/business-workflow/workbench/src/index.ts)
+- `source`: [`packages/business-workflow/workbench/src/index.ts:49`](../packages/business-workflow/workbench/src/index.ts)
 
 ```ts config-catalog
-/** Engine connection, tenant isolation, and worker deadlines. */
+/** Execution profile, tenant isolation, and worker deadlines. */
 export interface Config {
+  /** Engine used for new ad hoc runs and newly published versions. */
+  engine?: 'flowable' | 'typescript'
+  /** Concurrent step limit when engine is typescript. Defaults to eight. */
+  maxConcurrentSteps?: number
+  /** Require a human node on every path before native write actions. Defaults to true. */
+  requireHumanBeforeWrite?: boolean
+  /** MCP action IDs explicitly trusted as read-only when the server also supplies readOnlyHint. */
+  mcpReadOnlyActions?: string[]
   /** Flowable REST root, including servlet context. */
-  baseUrl: string
+  baseUrl?: string
   /** Host-only REST account. */
-  username: string
+  username?: string
   /** Credential reference resolved per call. */
-  passwordEnv: string
+  passwordEnv?: string
   /** Tenant dedicated to this DH deployment. */
   tenantId: string
   /** Deadline of one REST call. */
@@ -3373,7 +3381,7 @@ export interface McpOAuthConfig {
 
 - `inject`: `tools`
 - `refs`: [`McpOAuthConfigInput`](../packages/mcp/mcp-client/src/index.ts) · [`ReconnectConfig`](../packages/mcp/mcp-client/src/index.ts) · `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/mcp/mcp-manager/src/index.ts:44`](../packages/mcp/mcp-manager/src/index.ts)
+- `source`: [`packages/mcp/mcp-manager/src/index.ts:45`](../packages/mcp/mcp-manager/src/index.ts)
 
 ```ts config-catalog
 /** Manager configuration with live server entries. */
@@ -6327,6 +6335,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-open-in-app` | — | [`packages/client/ui-open-in-app/src/index.ts`](../packages/client/ui-open-in-app/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-permission-presets` | — | [`packages/client/ui-permission-presets/src/index.ts`](../packages/client/ui-permission-presets/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-plan` | — | [`packages/client/ui-plan/src/index.ts`](../packages/client/ui-plan/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-plugin-catalog` | — | [`packages/client/ui-plugin-market-catalog/src/index.ts`](../packages/client/ui-plugin-market-catalog/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-plugin-market` | — | [`packages/client/ui-plugin-market/src/index.ts`](../packages/client/ui-plugin-market/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-plugin-recommendations` | — | [`packages/client/ui-plugin-recommendations/src/index.ts`](../packages/client/ui-plugin-recommendations/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-primitives` | — | [`packages/client/ui-primitives/src/index.js`](../packages/client/ui-primitives/src/index.js) |
@@ -6457,6 +6466,8 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-atomic-write` | — | [`packages/util/atomic-write/src/index.ts`](../packages/util/atomic-write/src/index.ts) |
 | `@deepseek-ai/dsh-base` | — | [`packages/bundle/base/src/index.ts`](../packages/bundle/base/src/index.ts) |
 | `@deepseek-ai/dsh-brand` | — | [`packages/util/brand/src/index.ts`](../packages/util/brand/src/index.ts) |
+| `@deepseek-ai/dsh-business-workflow-core` | — | [`packages/business-workflow/core/src/index.ts`](../packages/business-workflow/core/src/index.ts) |
+| `@deepseek-ai/dsh-business-workflow-runtime-sqlite` | — | [`packages/business-workflow/runtime-sqlite/src/index.ts`](../packages/business-workflow/runtime-sqlite/src/index.ts) |
 | `@deepseek-ai/dsh-chunked-list` | — | [`packages/util/chunked-list/src/index.ts`](../packages/util/chunked-list/src/index.ts) |
 | `@deepseek-ai/dsh-client-store` | — | [`packages/client/store/src/index.ts`](../packages/client/store/src/index.ts) |
 | `@deepseek-ai/dsh-client-test-runtime` | — | [`packages/test-support/client-runtime/src/index.ts`](../packages/test-support/client-runtime/src/index.ts) |

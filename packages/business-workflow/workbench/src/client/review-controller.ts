@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { ConversationReviews, ConversationReviewTask, ConversationReviewDetail, ProcessDetail, ProcessId } from '../shared/runtime.ts'
+import type { ConversationReviews, ConversationReviewTask, ConversationReviewDetail, ProcessDetail, ProcessId, RetryWorkflowStepOptions, WorkItemId } from '../shared/runtime.ts'
 
 /** One conversation's pending reviews and selected, task-addressed detail. */
 export interface ReviewState {
@@ -27,6 +27,7 @@ export interface ReviewFace {
   closeReview: () => void
   decideReview: (approved: boolean) => void
   followProcess: (id: ProcessId) => void
+  retryProgress: (id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions) => void
   openProgress: (id: ProcessId) => void
   closeProgress: () => void
 }
@@ -79,6 +80,7 @@ export class ReviewController {
       },
       closeReview: () => { this.select(null) },
       decideReview: (approved) => { this.decide(approved) },
+      retryProgress: (id, receipt, options) => { this.retryProgress(id, receipt, options) },
       openProgress: (id) => {
         if (!this.canRead() || this.store.getSnapshot().busy) return
         this.select(null)
@@ -176,6 +178,28 @@ export class ReviewController {
     })
     this.onDecision()
     await this.read()
+  }
+
+  private retryProgress(id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions): void {
+    const { progress, busy } = this.store.getSnapshot()
+    if (!this.canRead() || busy || progress?.id !== id) return
+    this.store.update((state) => { state.busy = true })
+    void this.enqueue(async () => {
+      try {
+        const detail = unwrap(await this.api.retryFromConversation(this.sessionId, id, receipt, options))
+        if (!this.closed && this.store.getSnapshot().progress?.id === id) this.store.update((state) => {
+          state.progress = { id, detail, error: '' }
+        })
+        this.onDecision()
+        await this.read()
+      } catch (error) {
+        if (!this.closed) this.store.update((state) => {
+          if (state.progress?.id === id) state.progress.error = error instanceof Error ? error.message : 'WORKFLOW_RETRY_FAILED'
+        })
+      } finally {
+        if (!this.closed) this.store.update((state) => { state.busy = false })
+      }
+    })
   }
 
   private decide(approved: boolean): void {

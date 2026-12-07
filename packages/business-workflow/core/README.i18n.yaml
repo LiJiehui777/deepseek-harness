@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/business-workflow/core/README.md
+/:
+  en: 7d99a957f3cee1ee
+  zh: 69d6a82eeda824a9
+/deepseek-ai-dsh-business-workflow-core:
+  en: 1abaa57f2aa4ae4a
+  zh: 2039d3f25b650235
+/deepseek-ai-dsh-business-workflow-core/summary:
+  en: 534e868ebc4a121a
+  zh: 15ff2f721533e2e6
+/deepseek-ai-dsh-business-workflow-core/table-of-contents:
+  en: 2e89ddb1e73218cb
+  zh: 65e6e399d6b474c7
+/deepseek-ai-dsh-business-workflow-core/use-this-package:
+  en: a2151080b3bc4ee5
+  zh: d7b24289a6510d49
+/deepseek-ai-dsh-business-workflow-core/model-experience:
+  en: 829fa656ed1954e3
+  zh: e41da75a89f8dc4e
+/deepseek-ai-dsh-business-workflow-core/model-experience/kv-cache-effect:
+  en: 5242ad338d14deba
+  zh: 721db318511a4de1
+/deepseek-ai-dsh-business-workflow-core/known-limitations-and-deferred-work:
+  en: 205a8685be0c9be7
+  zh: de228de6a416237b
+/deepseek-ai-dsh-business-workflow-core/known-limitations-and-deferred-work/dev-note:
+  en: 701cf2d5b812b937
+  zh: c170856a8ea8f2e5

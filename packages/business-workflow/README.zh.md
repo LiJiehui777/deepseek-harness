@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-本组负责可配置业务工作流。[工作台](workbench/README.zh.md)向 [Web Client](../../docs/subsystems/web-client.zh.md) 提供 Flowable 执行、草稿编辑器与手动模拟，浏览器预览不调用模型或业务系统。流程引擎适配及业务连接器归本组；原生[工作流子系统](../../docs/subsystems/workflow.zh.md)继续负责子智能体编排脚本。
+本组负责可配置业务工作流。[工作台](workbench/README.zh.md)向 [Web Client](../../docs/subsystems/web-client.zh.md) 提供 Flowable 和 TS 执行、草稿编辑器与手动模拟，浏览器预览不调用模型或业务系统。流程引擎适配及业务连接器归本组；原生[工作流子系统](../../docs/subsystems/workflow.zh.md)继续负责子智能体编排脚本。
 
 ## 目录
 
@@ -22,7 +22,9 @@ kind: "package-group"
 
 | 包 | 职责 |
 |---|---|
-| [workbench](workbench/README.zh.md) | Flowable 执行、业务流程草稿编辑与手动模拟 |
+| [core](core/README.zh.md) | 版本化执行图与输入引用 |
+| [runtime-sqlite](runtime-sqlite/README.zh.md) | 基于 SQLite 存储域的 TS 持久调度 |
+| [workbench](workbench/README.zh.md) | Flowable 和 TS 执行、业务流程草稿编辑与手动模拟 |
 
 <a id="related-documentation"></a>
 ## 相关文档

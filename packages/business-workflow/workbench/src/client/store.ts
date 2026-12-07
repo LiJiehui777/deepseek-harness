@@ -3,6 +3,7 @@ import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { advancePreview, copyDraft, draftNode, createNode, createTemplate, insertNode, removeNode, startPreview, validateDraft } from '../shared/draft.ts'
+import { createEngineCheckDraft } from '../shared/engine-check.ts'
 import { parseDraft } from '../shared/draft.ts'
 import type { WorkflowTemplate } from '../shared/runtime.ts'
 import type { WorkbenchKey } from './locales.ts'
@@ -62,23 +63,7 @@ export function createWorkbenchStore(t: Translate<WorkbenchKey>): EngineStoreHan
     { kind: 'action', name: t('archive'), action: 'report.archive' },
     { kind: 'end', name: t('end') },
   ])
-  const engineSample = createTemplate('engine-check', t('engineSample'), t('engineSampleDescription'), [
-    { kind: 'start', name: t('start') },
-    { kind: 'action', name: t('echo'), action: 'core.echo' },
-    { kind: 'human', name: t('review'), role: t('reviewer') },
-    { kind: 'wait', name: t('waitReceipt') },
-    { kind: 'condition', name: t('gate'), instruction: t('defaultCondition') },
-    { kind: 'end', name: t('endPassed') },
-    { kind: 'end', name: t('endFailed') },
-  ])
-  engineSample.inputs = [{ name: 'approved', description: t('gate'), type: 'boolean', required: true }]
-  const condition = engineSample.nodes[4], firstEnd = engineSample.nodes[5]
-  if (condition && firstEnd) {
-    condition.source = ''; condition.field = 'approved'; condition.otherwise = 'engine-check-6'
-    firstEnd.next = ''
-    const lastEnd = engineSample.nodes[6]
-    if (lastEnd) lastEnd.source = condition.id
-  }
+  const engineSample = createEngineCheckDraft(t)
   const wecom = createTemplate('wecom-todos', t('wecomName'), t('wecomDescription'), [
     { kind: 'start', name: t('start') },
     { kind: 'action', name: t('wecomRead'), action: 'wecom.todos.list' },

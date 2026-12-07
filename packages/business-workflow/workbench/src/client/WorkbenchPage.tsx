@@ -1,4 +1,5 @@
 /** Business workflow authoring UI, with clearly separated browser-only previews. */
+import { stepErrorText } from './locales.ts'
 import { useRef, useState } from 'react'
 import clsx from 'clsx'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
@@ -7,7 +8,9 @@ import type { InjectFace, PropsLocale, PropsStore } from '@deepseek-ai/dsh-clien
 import type { EngineFace } from './engine-controller.ts'
 import { EnginePanel } from './EnginePanel.tsx'
 import { NodeInspector } from './NodeInspector.tsx'
-import { NODE_KINDS, draftNode, parseDraft, serializeDraft } from '../shared/draft.ts'
+import { actionLabel } from './locales.ts'
+import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflow-core'
+import { NODE_KINDS, draftNode, parseDraft, serializeDraft, validActionParams } from '../shared/draft.ts'
 import type { createWorkbenchStore } from './store.ts'
 import type { NodeKind, PreviewRun, WorkflowDraft } from '../shared/types.ts'
 import css from './Workbench.module.css'
@@ -38,7 +41,13 @@ function Select({ label, value, onChange, children }: {
   </label>
 }
 
-function Graph({ draft, selected, choose, t }: { draft: WorkflowDraft; selected: string; choose: (id: string) => void; t: Translator }) {
+function Graph({ draft, selected, choose, t, actions }: {
+  draft: WorkflowDraft
+  selected: string
+  choose: (id: string) => void
+  t: Translator
+  actions: readonly WorkflowActionDescriptor[]
+}) {
   const position = (index: number) => ({ x: (index % 3) * 244 + 20, y: Math.floor(index / 3) * 152 + 24 })
   const height = Math.ceil(draft.nodes.length / 3) * 152 + 20
   return <div className={css.canvasScroll}>
@@ -68,7 +77,7 @@ function Graph({ draft, selected, choose, t }: { draft: WorkflowDraft; selected:
           style={{ left: point.x, top: point.y }} onClick={() => { choose(node.id) }} aria-pressed={selected === node.id}>
           <span className={css.nodeKind}><WorkflowIcon size={15} />{t(kindKey(node.kind))}</span>
           <strong>{node.name}</strong>
-          <small>{node.kind === 'action' ? t(`action.${node.action}`) : node.kind === 'human' ? node.role : t('draft')}</small>
+          <small>{node.kind === 'action' ? actionLabel(t, node.action, actions.find(action => action.id === node.action)) : node.kind === 'human' ? node.role : t('draft')}</small>
         </button>
       })}
     </div>
@@ -101,13 +110,15 @@ export function WorkbenchPage(props: Props) {
   const { useStore, actions, t, download } = props
   const state = useStore(value => value)
   const engine = props.useEngine(value => value)
+  const native = engine.health?.engine === 'typescript'
   const [conditionPasses, setConditionPasses] = useState(true)
   const [inputJson, setInputJson] = useState('{}')
   const input = useRef<HTMLInputElement>(null)
   const draft = state.drafts.find(item => item.id === state.selectedId)
   if (!draft) throw new Error('workflow-draft-missing')
   const saved = engine.templates.find(item => item.id === draft.id)
-  const savedCurrent = saved?.revision === state.revision && saved.draftJson === serializeDraft(draft)
+  const draftJson = draft.nodes.every(node => validActionParams(node.paramsJson)) ? serializeDraft(draft) : null
+  const savedCurrent = saved?.revision === state.revision && saved.draftJson === draftJson
   const node = draftNode(draft, state.selectedNode)
   const run = state.runs.find(item => item.id === state.selectedRun)
   const tasks = state.runs.filter(item => item.status === 'human')
@@ -124,14 +135,19 @@ export function WorkbenchPage(props: Props) {
       <input ref={input} className={css.fileInput} type="file" accept="application/json,.json" aria-label={t('importLabel')}
         onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file) }} />
     </header>
-    <div className={css.notice}><Tag tone={engine.health?.connected ? 'success' : 'warning'}>
-      {engine.health?.connected ? t('engineConnected', { version: engine.health.version }) : t('engineOffline')}</Tag><span>{t('scope')}</span></div>
+    <div className={css.notice}>
+      <Tag tone={engine.health?.connected ? 'success' : 'warning'}>
+        {native ? t(engine.health?.connected ? 'nativeConnected' : 'nativeOffline')
+          : engine.health?.connected ? t('engineConnected', { version: engine.health.version }) : t('engineOffline')}
+      </Tag>
+      <span>{t(native ? 'nativeScope' : 'scope')}</span>
+    </div>
     <nav className={css.tabs} aria-label={t('panel')}>
       {(['flows', 'editor', 'instances', 'inbox', 'runs', 'tasks'] as const).map(view => <Button key={view} variant={state.view === view ? 'primary' : 'ghost'}
         aria-current={state.view === view ? 'page' : undefined} onClick={() => { actions.view(view) }}>{t(view)}{view === 'tasks' && tasks.length ? ` (${tasks.length})` : ''}</Button>)}
     </nav>
     {state.notice && <p role="status" className={css.feedback}>{t(state.notice)}</p>}
-    {engine.error && state.view !== 'instances' && state.view !== 'inbox' && <p role="alert" className={css.feedback}>{t('engineError')} · {engine.error}</p>}
+    {engine.error && state.view !== 'instances' && state.view !== 'inbox' && <p role="alert" className={css.feedback}>{t('engineError')} · {stepErrorText(t, engine.error) ?? engine.error}</p>}
     {state.view === 'flows' && <><h2>{t('serverFlows')}</h2><p>{t('agentUsage')}</p><div className={css.flowGrid}>
       {engine.templates.length === 0 && <p>{t('noSavedFlows')}</p>}
       {engine.templates.map((item) => {
@@ -154,8 +170,9 @@ export function WorkbenchPage(props: Props) {
         <label className={css.field}><span>{t('flowName')}</span><Input value={draft.name} onChange={(event) => { actions.editDraft({ name: event.target.value, description: draft.description }) }} /></label>
         <label className={css.field}><span>{t('description')}</span><Input value={draft.description} onChange={(event) => { actions.editDraft({ name: draft.name, description: event.target.value }) }} /></label>
         <div className={css.actions}>
-          <Button variant="primary" disabled={engine.busy} onClick={() => { void (async () => {
-            const value = await props.saveTemplate({ id: draft.id, expectedRevision: state.revision, draftJson: serializeDraft(draft) })
+          <Button variant="primary" disabled={engine.busy || draftJson === null} onClick={() => { void (async () => {
+            if (draftJson === null) return
+            const value = await props.saveTemplate({ id: draft.id, expectedRevision: state.revision, draftJson })
             if (value) actions.openSaved(value)
           })() }}>{t('saveServer')}</Button>
           <Button variant="outline" disabled={engine.busy || !savedCurrent || !engine.health?.connected} onClick={() => { void (async () => {
@@ -163,7 +180,9 @@ export function WorkbenchPage(props: Props) {
             if (value) actions.openSaved(value)
           })() }}>{t('publish')}</Button>
           <Button variant="outline" onClick={() => { actions.duplicate() }}>{t('duplicate')}</Button>
-          <Button variant="outline" onClick={() => { download(serializeDraft(draft)); actions.notice('exported') }}>{t('export')}</Button>
+          <Button variant="outline" disabled={draftJson === null} onClick={() => {
+            if (draftJson !== null) { download(draftJson); actions.notice('exported') }
+          }}>{t('export')}</Button>
           <Button variant="outline" onClick={() => { actions.validate() }}>{t('validate')}</Button>
         </div>
       </div>
@@ -191,8 +210,8 @@ export function WorkbenchPage(props: Props) {
             <WorkflowIcon size={15} />{t(kindKey(kind))}
           </Button>)}
         </aside>
-        <Graph draft={draft} selected={node.id} choose={actions.selectNode} t={t} />
-        <NodeInspector key={node.id} className={css.properties} node={node} nodes={draft.nodes}
+        <Graph draft={draft} selected={node.id} choose={actions.selectNode} t={t} actions={engine.actions} />
+        <NodeInspector key={node.id} className={css.properties} node={node} nodes={draft.nodes} actionCatalog={engine.actions}
           step={draft.nodes.findIndex(item => item.id === node.id) + 1} t={t} onChange={actions.editNode} onDelete={actions.remove} />
       </div>
       <details className={clsx(css.feedback, css.configuration)}><summary>{t('developerDebug')}</summary>
@@ -207,10 +226,11 @@ export function WorkbenchPage(props: Props) {
               inputJson: parseDraft(publication.draftJson).inputs.length ? inputJson : '{}' })
             actions.view('instances')
           }}>{t('startPublished')}</Button>}
-          <Button variant="primary" disabled={engine.busy || !engine.health?.connected} onClick={() => {
-            props.startProcess({ requestId: randomUUID(), draftJson: serializeDraft(draft), inputJson })
+          <Button variant="primary" disabled={engine.busy || !engine.health?.connected || draftJson === null} onClick={() => {
+            if (draftJson === null) return
+            props.startProcess({ requestId: randomUUID(), draftJson, inputJson })
             actions.view('instances')
-          }}>{t('engineStart')}</Button>
+          }}>{t(native ? 'nativeStart' : 'engineStart')}</Button>
         </div>
         <div className={css.previewBar}>
           <select aria-label={t('condition')} value={String(conditionPasses)} onChange={(event) => { setConditionPasses(event.target.value === 'true') }}>
