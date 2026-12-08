@@ -79,3 +79,29 @@
   .history li { flex-wrap: wrap; }
   .history li > div { flex-basis: 100%; }
 }
+
+.reviewForm { display: grid; gap: 12px; margin: 12px 0; min-width: 0; }
+
+.reviewForm label { display: grid; gap: 5px; font-size: 13px; }
+
+.reviewForm textarea, .reviewForm select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  padding: 8px;
+  border-radius: 8px;
+  font: inherit;
+}
+
+.reviewForm textarea { resize: vertical; }
+
+.reviewActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

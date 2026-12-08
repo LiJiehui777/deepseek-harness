@@ -23,10 +23,11 @@ describe.skipIf(MODE === 'record')('business-workflow: built ZTT composition', (
     expect(prompts).toHaveLength(1)
     const folder = await mkdtemp(join(tmpdir(), 'dh-workflow-preview-'))
     const overlayPath = join(folder, 'cordis.yml')
-    await writeFile(overlayPath, (await readFile(join(REPO_ROOT, 'apps/cli/config/examples/ztt/cordis.yml'), 'utf8'))
+    const baseOverlay = join(REPO_ROOT, 'apps/cli/config/examples/ztt/cordis.yml')
+    await writeFile(overlayPath, (await readFile(join(REPO_ROOT, 'apps/cli/config/examples/ztt-flowable-legacy/cordis.yml'), 'utf8'))
       .replace('passwordEnv: DH_FLOWABLE_PASSWORD', 'passwordEnv: DSH_UNUSED_PREVIEW_CREDENTIAL'))
     const scaffold = await launchWebScaffold({
-      extraOverlayPath: overlayPath,
+      extraOverlayPath: [baseOverlay, overlayPath],
       replayFixture: fixture, compareReplaySession: false,
     })
     const browser = await chromium.launch()
@@ -110,6 +111,7 @@ describe.skipIf(MODE === 'record')('business-workflow: built ZTT composition', (
       await panel.getByRole('button', { name: '删除节点', exact: true }).click()
       await panel.getByRole('button', { name: '检查草稿', exact: true }).click()
       await panel.getByText('草稿结构检查通过。实际节点与业务权限由服务端执行检查。', { exact: true }).waitFor()
+      await panel.locator('[data-workflow-canvas]').getByLabel(/开始 到 读取 MES 入库数据/u).waitFor({ state: 'attached' })
       await capture('editor')
       await screenshot('DH工作流_节点编排')
 

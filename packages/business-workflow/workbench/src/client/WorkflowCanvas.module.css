@@ -100,3 +100,20 @@
   border-radius: 7px;
   font-size: 12px;
 }
+
+.node[data-dynamic-ports='true'] .card { height: 86px; }
+
+.casePort {
+  position: absolute;
+  right: 9px;
+  max-width: 75%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 20px;
+  pointer-events: none;
+}
+
+.returnHandle { opacity: 0; pointer-events: none; }

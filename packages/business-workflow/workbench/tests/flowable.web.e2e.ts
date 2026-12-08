@@ -28,12 +28,13 @@ describe.skipIf(!password || !baseUrl || MODE === 'record')('business workflow: 
     const folder = await mkdtemp(join(tmpdir(), 'dh-flowable-web-'))
     const tenant = `dh-web-${randomUUID().slice(0, 12)}`
     const overlayPath = join(folder, 'cordis.yml')
-    const overlay = (await readFile(join(REPO_ROOT, 'apps/cli/config/examples/ztt/cordis.yml'), 'utf8'))
+    const baseOverlay = join(REPO_ROOT, 'apps/cli/config/examples/ztt/cordis.yml')
+    const overlay = (await readFile(join(REPO_ROOT, 'apps/cli/config/examples/ztt-flowable-legacy/cordis.yml'), 'utf8'))
       .replace('passwordEnv: DH_FLOWABLE_PASSWORD', 'passwordEnv: DSH_FLOWABLE_TEST_PASSWORD')
       .replace('tenantId: dh-business', `tenantId: ${tenant}`)
       .replace('baseUrl: http://127.0.0.1:8082/flowable-rest/', `baseUrl: ${baseUrl}`)
     await writeFile(overlayPath, overlay)
-    const scaffold = await launchWebScaffold({ extraOverlayPath: overlayPath,
+    const scaffold = await launchWebScaffold({ extraOverlayPath: [baseOverlay, overlayPath],
       replayFixture: join(REPO_ROOT, 'snapshots/session/text-turn/session.v1.jsonl'), compareReplaySession: false })
     const observedTools: string[][] = []
     let toolBodyCalls = 0
@@ -66,7 +67,7 @@ describe.skipIf(!password || !baseUrl || MODE === 'record')('business workflow: 
       await page.getByRole('button', { name: '工作流', exact: true }).click()
       const panel = page.locator('[data-business-workflow-view]')
       await panel.getByText('Flowable 8.0.0 已连接', { exact: true }).waitFor()
-      const example = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Flowable 接入验证', exact: true }) })
+      const example = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: '引擎接入验证', exact: true }) })
       await example.getByRole('button', { name: '编辑流程', exact: true }).click()
       await panel.getByRole('button', { name: /^系统动作 传递验证数据/ }).click()
       await panel.getByRole('button', { name: '添加DH 分析节点', exact: true }).click()
@@ -103,7 +104,7 @@ describe.skipIf(!password || !baseUrl || MODE === 'record')('business workflow: 
       await panel.getByText('已完成', { exact: true }).first().waitFor({ timeout: 15_000 })
       await expect.poll(async () => {
         await panel.getByRole('button', { name: '刷新引擎状态', exact: true }).click()
-        return panel.getByRole('button', { name: new RegExp(`^Flowable 接入验证 已完成 ${id}$`) }).count()
+        return panel.getByRole('button', { name: new RegExp(`^引擎接入验证 已完成 ${id}$`) }).count()
       }).toBe(1)
       await capture('engine-completed')
       await page.reload({ waitUntil: 'load' })

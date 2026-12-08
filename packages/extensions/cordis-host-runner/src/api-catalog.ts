@@ -579,6 +579,29 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Route each authorized request to the engine that owns its publication or instance.',
     methods: [
       {
+        signature: '@Remote triggers(): Promise<WorkflowTriggerView[]>',
+        description: 'List the automation rules owned by this local operator.',
+        parameters: [],
+        returns: 'saved rules and their most recent delivery status.',
+      },
+      {
+        signature: '@Remote async saveTrigger(request: SaveWorkflowTriggerRequest): Promise<WorkflowTriggerView>',
+        description: 'Apply trigger settings at the operator\'s current revision.',
+        parameters: [{ name: 'request', description: 'owner-supplied workflow configuration.' }],
+        returns: 'the saved rule and its status.',
+      },
+      {
+        signature: '@Remote async deleteTrigger(id: string, expectedRevision: number): Promise<void>',
+        description: 'Remove a trigger while retaining accepted instances.',
+        parameters: [{ name: 'id', description: 'selected trigger.' }, { name: 'expectedRevision', description: 'revision the operator reviewed.' }],
+      },
+      {
+        signature: '@Remote async runTriggerNow(id: string): Promise<ProcessDetail>',
+        description: 'Launch a trigger with its fixed operator-supplied inputs.',
+        parameters: [{ name: 'id', description: 'enabled trigger.' }],
+        returns: 'the newly accepted workbench instance.',
+      },
+      {
         signature: '@Remote async conversationWorkflow(sessionId: SessionId): Promise<ConversationWorkflowState>',
         description: 'Read a local conversation\'s workflow binding and current published choices.',
         parameters: [{ name: 'sessionId', description: 'trusted authenticated UI\'s target Session.' }],
@@ -590,6 +613,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'sessionId', description: 'local conversation to configure.' }, { name: 'request', description: 'expected binding revision and explicit user selection.' }],
         returns: 'state after durable commit; active turns reject changes.',
         throws: ['when called from an Agent initiator rather than the authenticated UI.'],
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *watchWorkbench(signal: AbortSignal): AsyncIterable<WorkbenchChangeFrame>',
+        description: 'Watch changes to the local operator\'s catalog and native runs.',
+        parameters: [{ name: 'signal', description: 'remote observation lifetime.' }],
+        returns: 'an initial invalidation and coalesced changes for the affected workbench slices.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *watchConversationReviews(sessionId: SessionId, signal: AbortSignal): AsyncIterable<ConversationReviews>',
+        description: 'Follow pending reviews and owned runs of one local conversation.',
+        parameters: [{ name: 'sessionId', description: 'initiating local Session.' }, { name: 'signal', description: 'remote observation lifetime.' }],
+        returns: 'the initial inbox and refreshed snapshots when its owned evidence changes.',
       },
       {
         signature: '@Remote async conversationReviews(sessionId: SessionId): Promise<ConversationReviews>',
@@ -616,9 +651,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'process evidence and current input, or null input after the selected task ends.',
       },
       {
-        signature: '@Remote async reviewFromConversation(sessionId: SessionId, id: ProcessId, taskId: WorkItemId, approved: boolean): Promise<ProcessDetail>',
+        signature: '@Remote async reviewFromConversation(sessionId: SessionId, id: ProcessId, taskId: WorkItemId, approved: boolean, decision?: HumanReviewDecision): Promise<ProcessDetail>',
         description: 'Submit an explicit human decision from the initiating conversation; Agent tools cannot call it.',
-        parameters: [{ name: 'sessionId', description: 'authenticated UI\'s local initiating Session.' }, { name: 'id', description: 'owned process.' }, { name: 'taskId', description: 'exact current task; stale submissions reject.' }, { name: 'approved', description: 'true continues, false terminates the process.' }],
+        parameters: [{ name: 'sessionId', description: 'authenticated UI\'s local initiating Session.' }, { name: 'id', description: 'owned process.' }, { name: 'taskId', description: 'exact current task; stale submissions reject.' }, { name: 'approved', description: 'true continues, false applies the pinned rejection behavior.' }, { name: 'decision', description: 'optional opinion and typed review fields.' }],
         returns: 'refreshed process state after the existing operator review operation.',
       },
       {
@@ -702,9 +737,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'pinned draft, current work, and persisted outputs.',
       },
       {
-        signature: '@Remote async review(id: ProcessId, taskId: WorkItemId, approved: boolean): Promise<ProcessDetail>',
-        description: 'Handle only a current engine human task; overlapping or stale reviews reject, and rejection cancels the process.',
-        parameters: [{ name: 'id', description: 'owning process.' }, { name: 'taskId', description: 'open task identity.' }, { name: 'approved', description: 'explicit local-operator decision.' }],
+        signature: '@Remote async review(id: ProcessId, taskId: WorkItemId, approved: boolean, decision?: HumanReviewDecision): Promise<ProcessDetail>',
+        description: 'Apply a decision to one current human task.',
+        parameters: [{ name: 'id', description: 'owning process.' }, { name: 'taskId', description: 'open task identity.' }, { name: 'approved', description: 'explicit local-operator decision.' }, { name: 'decision', description: 'optional opinion and typed review fields.' }],
         returns: 'refreshed state.',
       },
       {
@@ -6951,6 +6986,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'request', description: 'original upgrade request.' }, { name: 'socket', description: 'transport owned by the upgrade.' }, { name: 'head', description: 'bytes received after the HTTP headers.' }, { name: 'peer', description: 'authenticated identity, absent for anonymous admission.' }, { name: 'next', description: 'delegate to the next listener or protocol handler.' }],
   },
   {
+    name: 'workflow-actions/changed',
+    mode: 'emit',
+    signature: '\'workflow-actions/changed\'(): void',
+    summary: 'A workflow action entered or left the Host catalog.',
+    description: 'A workflow action entered or left the Host catalog.',
+    parameters: [],
+  },
+  {
     name: 'workflow/agent-end',
     mode: 'emit',
     signature: '\'workflow/agent-end\'(info: WorkflowRunInfo, agent: WorkflowAgentEndInfo): void',
@@ -8316,11 +8359,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EngineHealth',
-    declaration: 'export interface EngineHealth {\n    engine?: \'typescript\';\n    connected: boolean;\n    version: string;\n    error: string;\n    refreshIntervalMs: number;\n}',
+    declaration: 'export interface EngineHealth {\n    engine?: \'typescript\';\n    webhooksEnabled?: boolean;\n    connected: boolean;\n    version: string;\n    error: string;\n    refreshIntervalMs: number;\n}',
   },
   {
     name: 'EngineWorkItem',
-    declaration: 'export interface EngineWorkItem {\n    id: WorkItemId;\n    nodeId: string;\n    name: string;\n    kind: \'human\' | \'wait\' | \'agent\' | \'action\' | \'condition\' | \'end\';\n    status: \'waiting\' | \'executing\' | \'unavailable\' | \'failed\';\n    error: string;\n    retryable?: boolean;\n    uncertainStep?: boolean;\n}',
+    declaration: 'export interface EngineWorkItem {\n    id: WorkItemId;\n    nodeId: string;\n    name: string;\n    kind: \'foreach\' | \'parallel\' | \'join\' | \'human\' | \'wait\' | \'agent\' | \'action\' | \'condition\' | \'end\';\n    status: \'waiting\' | \'executing\' | \'unavailable\' | \'failed\';\n    error: string;\n    retryable?: boolean;\n    uncertainStep?: boolean;\n    review?: HumanReviewView | undefined;\n    branchId?: string | undefined;\n}',
   },
   {
     name: 'EnteredWorktree',
@@ -8993,6 +9036,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'HostResolver',
     declaration: 'export type HostResolver = (hostname: string) => Promise<readonly string[]>;',
+  },
+  {
+    name: 'HumanReviewDecision',
+    declaration: 'export interface HumanReviewDecision {\n    comment?: string | undefined;\n    fields?: Record<string, string | number | boolean> | undefined;\n}',
+  },
+  {
+    name: 'HumanReviewView',
+    declaration: 'export interface HumanReviewView {\n    fields: Array<{\n        name: string;\n        description: string;\n        type: \'string\' | \'number\' | \'boolean\';\n        required: boolean;\n    }>;\n    requireCommentOnReject: boolean;\n    targetName?: string | undefined;\n    reworkCount: number;\n    maxReworks: number;\n}',
   },
   {
     name: 'ImActivity',
@@ -10368,7 +10419,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProcessDetail',
-    declaration: 'export interface ProcessDetail extends ProcessSummary {\n    draftJson: string;\n    inputJson: string;\n    ownerSessionId: string;\n    parentRunId?: ProcessId;\n    childRunId?: ProcessId;\n    workflowId: string;\n    workflowVersion: number;\n    items: EngineWorkItem[];\n    completed: string[];\n    results: Array<{\n        nodeId: string;\n        json: string;\n    }>;\n}',
+    declaration: 'export interface ProcessDetail extends ProcessSummary {\n    draftJson: string;\n    inputJson: string;\n    ownerSessionId: string;\n    parentRunId?: ProcessId;\n    childRunId?: ProcessId;\n    workflowId: string;\n    workflowVersion: number;\n    items: EngineWorkItem[];\n    completed: string[];\n    results: Array<{\n        nodeId: string;\n        json: string;\n    }>;\n    outputHistory?: WorkflowOutputAudit[] | undefined;\n}',
   },
   {
     name: 'ProcessId',
@@ -10376,7 +10427,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProcessSummary',
-    declaration: 'export interface ProcessSummary {\n    id: ProcessId;\n    name: string;\n    status: \'running\' | \'completed\' | \'canceled\';\n    startedAt: string;\n    endedAt: string;\n}',
+    declaration: 'export interface ProcessSummary {\n    id: ProcessId;\n    name: string;\n    status: \'running\' | \'completed\' | \'canceled\';\n    startedAt: string;\n    endedAt: string;\n    source?: WorkflowRunSource;\n    pendingReview?: boolean;\n}',
   },
   {
     name: 'ProductEvent',
@@ -10867,6 +10918,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SaveTextSpill {\n    owner: SpillOwner;\n    source: SpillSource;\n    suggestedName: string;\n    content: string;\n}',
   },
   {
+    name: 'SaveWorkflowTriggerRequest',
+    declaration: 'export interface SaveWorkflowTriggerRequest {\n    id?: string | undefined;\n    expectedRevision: number;\n    workflowId: string;\n    name: string;\n    kind: \'schedule\' | \'webhook\';\n    enabled: boolean;\n    inputsJson: string;\n    maxConcurrentRuns?: number | undefined;\n    minIntervalSeconds?: number | undefined;\n    schedule?: ScheduleTriggerRule | undefined;\n    webhook?: WebhookTriggerSettings | undefined;\n}',
+  },
+  {
     name: 'ScheduleCatalogEntry',
     declaration: 'export type ScheduleCatalogEntry = ScheduleRecord & {\n    readonly target: ScheduleTarget;\n    readonly involvedSessionIds: SessionId[];\n    readonly status: \'active\' | \'paused\' | \'ended\';\n    readonly createdAt?: string;\n    readonly updatedAt?: string;\n    readonly executionActive?: true;\n    readonly deliveryFloorEndsAt?: string;\n    readonly lastDelivery?: ScheduleDeliveryReceipt;\n};',
   },
@@ -10969,6 +11024,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ScheduleTiming',
     declaration: 'export type ScheduleTiming = {\n    readonly kind: \'after\';\n    readonly after_seconds: number;\n} | {\n    readonly kind: \'at\';\n    readonly at: AtInput;\n} | {\n    readonly kind: \'every\';\n    readonly every_seconds: number;\n} | {\n    readonly kind: \'daily\';\n    readonly daily: DailyInput;\n} | {\n    readonly kind: \'weekly\';\n    readonly weekly: WeeklyInput;\n} | {\n    readonly kind: \'cron\';\n    readonly cron: CronInput;\n} | {\n    readonly kind: \'rrule\';\n    readonly rrule: string;\n};',
+  },
+  {
+    name: 'ScheduleTriggerRule',
+    declaration: 'export interface ScheduleTriggerRule {\n    kind: \'every\' | \'daily\' | \'weekly\' | \'cron\';\n    timezone: string;\n    intervalSeconds?: number | undefined;\n    timeOfDay?: string | undefined;\n    weekdays?: number[] | undefined;\n    cron?: string | undefined;\n}',
   },
   {
     name: 'ScheduleViewRequest',
@@ -12948,7 +13007,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'View',
-    declaration: 'export type View = \'flows\' | \'editor\' | \'instances\' | \'inbox\' | \'runs\' | \'tasks\';',
+    declaration: 'export type View = \'flows\' | \'editor\' | \'instances\' | \'inbox\' | \'runs\' | \'tasks\' | \'triggers\';',
   },
   {
     name: 'ViewerPluginAccess',
@@ -13059,6 +13118,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WebhookSourceId = Branded<\'WebhookSourceId\'>;',
   },
   {
+    name: 'WebhookTriggerSettings',
+    declaration: 'export interface WebhookTriggerSettings {\n    secretCredentialRef: string;\n    maxBodyBytes?: number | undefined;\n    timestampSkewSeconds?: number | undefined;\n    inputMappingJson?: string | undefined;\n}',
+  },
+  {
     name: 'WebProviderInfo',
     declaration: 'export interface WebProviderInfo {\n    readonly id: string;\n    readonly title?: string;\n    readonly description?: LocalizedText;\n}',
   },
@@ -13131,6 +13194,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WeeklyScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'weekly\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly time: string;\n    readonly timeZone: string;\n    readonly weekdays: number[];\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'WorkbenchChangeFrame',
+    declaration: 'export interface WorkbenchChangeFrame {\n    seq: number;\n    scopes: WorkbenchChangeScope[];\n    runIds: string[] | \'*\';\n}',
+  },
+  {
+    name: 'WorkbenchChangeScope',
+    declaration: 'export type WorkbenchChangeScope = \'catalog\' | \'actions\' | \'subPlugins\' | \'runs\' | \'triggers\';',
+  },
+  {
     name: 'WorkflowActionCategory',
     declaration: 'export type WorkflowActionCategory = \'builtin\' | \'connector\' | \'mcp\' | \'subworkflow\';',
   },
@@ -13175,6 +13246,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkflowMeta {\n    name: string;\n    description: string;\n    whenToUse?: string;\n    phases?: WorkflowPhase[];\n}',
   },
   {
+    name: 'WorkflowOutputAudit',
+    declaration: 'export interface WorkflowOutputAudit {\n    nodeId: string;\n    json: string;\n    visit: number;\n    itemIndex?: number | undefined;\n    branchId?: string | undefined;\n    createdAt: string;\n}',
+  },
+  {
     name: 'WorkflowPhase',
     declaration: 'export interface WorkflowPhase {\n    title: string;\n    detail?: string;\n    provider?: string;\n    model?: string;\n}',
   },
@@ -13203,6 +13278,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkflowRunInfo {\n    id: WorkflowRunId;\n    meta: WorkflowMeta;\n}',
   },
   {
+    name: 'WorkflowRunSource',
+    declaration: 'export type WorkflowRunSource = \'conversation\' | \'workbench\' | \'schedule\' | \'webhook\';',
+  },
+  {
     name: 'WorkflowSideEffect',
     declaration: 'export type WorkflowSideEffect = \'read\' | \'write\';',
   },
@@ -13221,6 +13300,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkflowTemplate',
     declaration: 'export interface WorkflowTemplate {\n    id: string;\n    tenantId: string;\n    revision: number;\n    lastVersion: number;\n    draftJson: string;\n    updatedAt: string;\n    published: WorkflowPublication | null;\n}',
+  },
+  {
+    name: 'WorkflowTriggerView',
+    declaration: 'export interface WorkflowTriggerView extends SaveWorkflowTriggerRequest {\n    id: string;\n    revision: number;\n    maxConcurrentRuns: number;\n    minIntervalSeconds: number;\n    nextRunAt: string;\n    lastTriggeredAt: string;\n    lastRunId: string;\n    lastError: string;\n    updatedAt: string;\n    webhookPath: string;\n    secretReady: boolean;\n}',
   },
   {
     name: 'WorkItemId',

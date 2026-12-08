@@ -1,6 +1,8 @@
 import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflow-core'
 /** Browser-safe projections of business workflow execution. */
 import type { Branded } from '@deepseek-ai/dsh-brand'
+import type { WorkflowRunSource } from './triggers.ts'
+export type * from './triggers.ts'
 
 /** A native or Flowable process instance identity. */
 export type ProcessId = Branded<'BusinessWorkflowProcessId'>
@@ -10,6 +12,7 @@ export type WorkItemId = Branded<'BusinessWorkflowWorkItemId'>
 export interface EngineHealth {
   /** TypeScript when that engine accepts new work. Omitted for legacy Flowable clients. */
   engine?: 'typescript'
+  webhooksEnabled?: boolean
   connected: boolean
   version: string
   error: string
@@ -22,17 +25,21 @@ export interface ProcessSummary {
   status: 'running' | 'completed' | 'canceled'
   startedAt: string
   endedAt: string
+  source?: WorkflowRunSource
+  pendingReview?: boolean
 }
 /** Current engine wait, review, or external job. */
 export interface EngineWorkItem {
   id: WorkItemId
   nodeId: string
   name: string
-  kind: 'human' | 'wait' | 'agent' | 'action' | 'condition' | 'end'
+  kind: 'foreach' | 'parallel' | 'join' | 'human' | 'wait' | 'agent' | 'action' | 'condition' | 'end'
   status: 'waiting' | 'executing' | 'unavailable' | 'failed'
   error: string
   retryable?: boolean
   uncertainStep?: boolean
+  review?: HumanReviewView | undefined
+  branchId?: string | undefined
 }
 /** A run pins its submitted draft and inputs in its owning engine. */
 export interface ProcessDetail extends ProcessSummary {
@@ -46,6 +53,7 @@ export interface ProcessDetail extends ProcessSummary {
   items: EngineWorkItem[]
   completed: string[]
   results: Array<{ nodeId: string; json: string }>
+  outputHistory?: WorkflowOutputAudit[] | undefined
 }
 /** Isolated draft-node execution against local operator samples. */
 export interface TestWorkflowNodeRequest {
@@ -195,4 +203,39 @@ export interface WorkflowActionView extends Omit<WorkflowActionDescriptor, 'inpu
 /** Operator confirmation for retrying the exact failed step. */
 export interface RetryWorkflowStepOptions {
   confirmUncertain?: boolean
+}
+
+/** Workbench slices changed since the previous stream frame. */
+export type WorkbenchChangeScope = 'catalog' | 'actions' | 'subPlugins' | 'runs' | 'triggers'
+
+/** Invalidation only. The client reads the affected snapshots through the owner-only Remote. */
+export interface WorkbenchChangeFrame {
+  seq: number
+  scopes: WorkbenchChangeScope[]
+  runIds: string[] | '*'
+}
+
+/** Typed input from the local reviewer. */
+export interface HumanReviewDecision {
+  comment?: string | undefined
+  fields?: Record<string, string | number | boolean> | undefined
+}
+
+/** Settings of the exact active review gate. */
+export interface HumanReviewView {
+  fields: Array<{ name: string; description: string; type: 'string' | 'number' | 'boolean'; required: boolean }>
+  requireCommentOnReject: boolean
+  targetName?: string | undefined
+  reworkCount: number
+  maxReworks: number
+}
+
+/** Prior committed node visit or loop item. */
+export interface WorkflowOutputAudit {
+  nodeId: string
+  json: string
+  visit: number
+  itemIndex?: number | undefined
+  branchId?: string | undefined
+  createdAt: string
 }

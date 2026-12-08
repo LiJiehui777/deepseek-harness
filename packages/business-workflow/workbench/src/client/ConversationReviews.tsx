@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { ReviewFace } from './review-controller.ts'
 import { parseDraft } from '../shared/draft.ts'
 import { ConversationProcessCard } from './ConversationProcessCard.tsx'
+import { ReviewControls } from './ReviewControls.tsx'
 import { ConversationProgress } from './ConversationProgress.tsx'
 import css from './ConversationReviews.module.css'
 
@@ -34,7 +35,10 @@ export function ConversationReviews({ useSession, useWorkflowReviews, refreshRev
   const item = run?.items.find(value => value.id === selected?.taskId && value.kind === 'human')
   const node = draft?.nodes.find(value => value.id === item?.nodeId)
   const readError = state.inboxError ? t('reviewListFailed') : state.detailError ? t('reviewDetailFailed') : ''
-  const submissionError = state.submitError === 'stale' ? t('reviewStale') : state.submitError ? t('reviewSubmitUnconfirmed') : ''
+  const submissionError = state.submitError === 'stale' ? t('reviewStale')
+    : state.submitError === 'unconfirmed' ? t('reviewSubmitUnconfirmed') : ''
+  const invalidDecision = state.submitError === 'comment' ? t('reviewCommentError')
+    : state.submitError === 'fields' ? t('reviewFieldsError') : state.submitError === 'target' ? t('controlFlowReworkTarget') : ''
   const canReview = !!item && detail?.inputJson !== null && !state.busy && !readError && !submissionError && !decision
   const value: unknown = detail?.inputJson ? JSON.parse(detail.inputJson) : null
   return <>
@@ -58,7 +62,7 @@ export function ConversationReviews({ useSession, useWorkflowReviews, refreshRev
     <Modal open={!!selected} onClose={closeReview} title={t('reviewTitle')} closeLabel={t('reviewClose')}
       className={clsx(css.dialog)} contentClassName={clsx(css.content)}
       footer={<>
-        {canReview || state.busy ? <><Button variant="outline" disabled={!canReview} onClick={() => { decideReview(false) }}>{t('engineReject')}</Button>
+        {!item?.review && (canReview || state.busy) ? <><Button variant="outline" disabled={!canReview} onClick={() => { decideReview(false) }}>{t('engineReject')}</Button>
           <Button variant="primary" disabled={!canReview} onClick={() => { decideReview(true) }}>{state.busy ? t('reviewSubmitting') : t('engineApprove')}</Button></>
           : <Button variant="outline" onClick={closeReview}>{t('reviewClose')}</Button>}
       </>}>
@@ -73,7 +77,10 @@ export function ConversationReviews({ useSession, useWorkflowReviews, refreshRev
         {submissionError && <p role="alert" className={css.error}>{submissionError}
           <Button variant="ghost" onClick={refreshReviews} disabled={state.busy}>{t('progressRefresh')}</Button>
         </p>}
-        {decision && <p role="status" className={css.success}><IconCheckOutlineRegular />{t(decision === 'approved' ? 'reviewApproved' : 'reviewRejected')}</p>}
+        {invalidDecision && <p role="alert" className={css.error}>{invalidDecision}</p>}
+        {decision && <p role="status" className={css.success}><IconCheckOutlineRegular />{
+          t(decision === 'approved' ? 'reviewApproved' : decision === 'reworked' ? 'reviewReworked' : 'reviewRejected')
+        }</p>}
         {!detail && !readError && <p role="status">{t('reviewLoading')}</p>}
         {detail && !item && !decision && <p role="status" className={css.notice}>{t('reviewResolved')}</p>}
         {item && <>
@@ -89,6 +96,7 @@ export function ConversationReviews({ useSession, useWorkflowReviews, refreshRev
             <pre className={css.json}>{JSON.stringify(JSON.parse(result.json) as unknown, null, 2)}</pre>
           </details>)}
         </section>}
+        {item?.review && <ReviewControls key={item.id} review={item.review} disabled={!canReview} t={t} decide={decideReview} />}
         <p className={css.caption}>{t('localOperator')}</p>
       </div>
     </Modal>

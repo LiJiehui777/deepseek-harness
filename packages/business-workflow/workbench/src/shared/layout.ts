@@ -1,4 +1,5 @@
 /** Canvas geometry for imported drafts and explicit connection edits. */
+import { outletsOf, type WorkflowOutlet } from './draft-controls.ts'
 import { upstreamNodeIds } from './draft.ts'
 import type { DraftNode, WorkflowDraft, WorkflowPosition } from './types.ts'
 
@@ -9,7 +10,12 @@ const rowGap = 44
 const unsafeIds = new Set(['__proto__', 'prototype', 'constructor'])
 
 /** The property backing a canvas output handle. */
-export type WorkflowOutlet = 'next' | 'otherwise'
+export type { WorkflowOutlet } from './draft-controls.ts'
+
+/** Increase node height only for visually listed dynamic ports. */
+export function workflowNodeHeight(node: DraftNode): number {
+  return canvasNodeHeight + ((node.cases?.length || node.kind === 'parallel') ? outletsOf(node).length * 24 : 0)
+}
 
 /**
  * Compute left-to-right positions for the reachable graph and unconnected nodes.
@@ -24,7 +30,7 @@ export function automaticLayout(draft: WorkflowDraft): Record<string, WorkflowPo
   const incoming = new Map(draft.nodes.map(node => [node.id, 0]))
   const depths = new Map<string, number>()
   function targets(node: DraftNode): string[] {
-    return node.kind === 'end' ? [] : [node.next, ...(node.kind === 'condition' ? [node.otherwise] : [])].filter(id => ids.has(id))
+    return outletsOf(node).map(outlet => outlet.target).filter(id => ids.has(id))
   }
   function visit(node: DraftNode): void {
     if (visited.has(node.id)) return
@@ -53,9 +59,9 @@ export function automaticLayout(draft: WorkflowDraft): Record<string, WorkflowPo
   const rows = new Map<number, number>()
   return Object.fromEntries(order.map((node) => {
     const column = depths.get(node.id) ?? 0
-    const row = rows.get(column) ?? 0
-    rows.set(column, row + 1)
-    return [node.id, { x: column * (canvasNodeWidth + columnGap), y: row * (canvasNodeHeight + rowGap) }]
+    const top = rows.get(column) ?? 0
+    rows.set(column, top + workflowNodeHeight(node) + rowGap)
+    return [node.id, { x: column * (canvasNodeWidth + columnGap), y: top }]
   }))
 }
 
@@ -108,7 +114,7 @@ export function setWorkflowPositions(draft: WorkflowDraft, moved: Record<string,
  */
 export function canConnectWorkflow(draft: WorkflowDraft, source: string, outlet: WorkflowOutlet, target: string): boolean {
   const node = draft.nodes.find(item => item.id === source)
-  if (!node || node.kind === 'end' || (outlet === 'otherwise' && node.kind !== 'condition')) return false
+  if (!node || !outletsOf(node).some(item => item.outlet === outlet)) return false
   if (!target) return true
   const destination = draft.nodes.find(item => item.id === target)
   return !!destination && destination.kind !== 'start' && source !== target && !upstreamNodeIds(draft, source).has(target)

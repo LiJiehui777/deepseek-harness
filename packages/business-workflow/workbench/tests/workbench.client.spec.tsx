@@ -20,7 +20,7 @@ it('installs and removes both panel registrations with declaration and plugin li
     const locale = new LocaleRuntime(ctx)
     ctx.provide('locale', locale)
     ctx.slots.installLocale(locale)
-    ctx.provide('remote', { businessWorkflows: { templates: () => Promise.resolve({ ok: true, value: [] }), health: () => Promise.resolve({ ok: true, value: { connected: false, version: '', error: '', refreshIntervalMs: 60000 } }) } } as never)
+    ctx.provide('remote', { $stream: () => ({ async *[Symbol.asyncIterator]() {}, dispose: async () => {} }), businessWorkflows: { templates: () => Promise.resolve({ ok: true, value: [] }), health: () => Promise.resolve({ ok: true, value: { connected: false, version: '', error: '', refreshIntervalMs: 60000 } }) } } as never)
     ctx.provide('remote.businessWorkflows', {} as never)
     ctx.provide('sessions', {} as never)
     const fiber = ctx.plugin(Browser)
@@ -75,6 +75,10 @@ it('edits a draft, exposes preview limitations, and opens a simulated human task
       useEngine: (selector: (state: import('../src/client/engine-controller.ts').EngineState) => unknown) => selector({ health: null, templates: [], actions: [], subPlugins: [], runs: [], detail: null, busy: false, testingNodeId: null, error: '' }),
       saveTemplate: async () => undefined, publishTemplate: async () => undefined, unpublishTemplate: async () => undefined,
       testNode: () => Promise.reject(new Error('Missing fixture result')),
+      listTriggers: () => Promise.resolve([]),
+      saveTrigger: () => Promise.reject(new Error('Missing trigger fixture')),
+      deleteTrigger: () => Promise.resolve(),
+      runTriggerNow: () => Promise.reject(new Error('Missing trigger run fixture')),
       startPublishedProcess: () => {}, refreshEngine: () => {}, startProcess: () => {}, openProcess: () => {},
       configureSubPlugin: () => {}, retryProcess: () => {}, reviewProcess: () => {},
       arriveProcess: () => {}, cancelProcess: () => {},

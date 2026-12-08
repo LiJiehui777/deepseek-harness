@@ -2,9 +2,9 @@
 
 English | [中文](README.zh.md)
 
-The `dev` branch runs our enhanced DeepSeek Harness: independent chat, Flowable workflow execution, human review, enterprise connectors, and optional RAGFlow retrieval. This guide starts that deployment from source.
+The `dev` branch runs our enhanced DeepSeek Harness: independent chat, TypeScript workflow execution, human review, enterprise connectors, and optional RAGFlow retrieval. This guide starts that deployment from source.
 
-The model, Sessions, workspaces and credentials belong to DH. RAGFlow is an optional external knowledge service; it is not required to start DH or the built-in Flowable connection check.
+The model, Sessions, workspaces and credentials belong to DH. RAGFlow is an optional external knowledge service; it is not required to start DH or the built-in engine connection check.
 
 <a id="requirements"></a>
 
@@ -21,7 +21,7 @@ The examples below use Bash, and the current `build:enhanced` and `start:enhance
 | Git | 2.26 or newer | Clone and development hooks |
 | Native build tools | C/C++ compiler, `make`, and Node development headers; macOS uses Xcode Command Line Tools | Source build and native dependencies |
 | Python 3 | Available when a dependency falls back to a node-gyp build | Conditional native dependency builds |
-| Docker and Compose v2 | A working Docker engine and `docker compose`; the repository pins Flowable 8.0.0 | Real workflow execution |
+| Docker and Compose v2 | A working Docker engine and `docker compose`; the repository pins Flowable 8.0.0 | Optional legacy Flowable mode |
 | Model access | A valid model account/API key and access to its service | Chat and DH analysis nodes |
 | Enterprise/RAGFlow accounts | Configure only the services you intend to use | Optional connectors |
 
@@ -76,62 +76,38 @@ if [ ! -d "$DSH_ENHANCED_HOME/profiles/enhanced" ]; then
 fi
 ```
 
-Before the first start, open `.local/enhanced-home/profiles/enhanced/package.json` (or the equivalent path under your selected home). The Web template selects only the first two bundles below. Append the three enhanced bundles to `dsh.profile.bundles` so the new profile has this list. Keep the other manifest fields and any additional bundles already used by an existing deployment.
+Before the first start, open `.local/enhanced-home/profiles/enhanced/package.json` (or the equivalent path under your selected home). The Web template selects only the first two bundles below. Append the two plugin-management bundles to `dsh.profile.bundles` so the new profile has this list. Keep the other manifest fields and any additional bundles already used by an existing deployment.
 
 ```json
 [
   "@deepseek-ai/dsh-base",
   "@deepseek-ai/dsh-web-app",
   "@deepseek-ai/dsh-plugin-management",
-  "@deepseek-ai/dsh-client-ui-connectors",
-  "@deepseek-ai/dsh-tool-ragflow-connector"
+  "@deepseek-ai/dsh-client-ui-connectors"
 ]
 ```
 
-To try the native TypeScript workflow engine in the enhanced profile, add the TypeScript overlay. Existing Flowable workflows stay available with the existing tenant and credentials. Instructions are in the [workbench reference](packages/business-workflow/workbench/README.md#use-this-package).
-
-<a id="start-flowable"></a>
-
-### 4. Prepare and start Flowable
-
-The default enhanced configuration uses Flowable. Create a private local password once, then use the same file for the container and DH. Ordinary chat and new TS-only deployments can skip this step.
-
-```bash
-mkdir -p .local/flowable
-if [ ! -f .local/flowable/engine.env ]; then
-  (umask 077; node -e 'console.log("DH_FLOWABLE_PASSWORD=" + require("node:crypto").randomBytes(24).toString("hex"))' > .local/flowable/engine.env)
-fi
-docker compose --project-name dh-flowable --env-file .local/flowable/engine.env -f packages/business-workflow/workbench/engine/compose.yml up -d
-```
-
-The engine exposes REST at `http://127.0.0.1:8082/flowable-rest/` with user `dh-workflow`. Its database stays in the named Compose volume. DH reads the address, user and tenant from the [enhanced overlay](apps/cli/config/examples/ztt/cordis.yml); changing the engine port also requires updating its `baseUrl`.
-
 <a id="start-dh"></a>
 
-### 5. Start DH
+### 4. Start DH
 
-From the repository root, export the private engine password before starting DH. Docker Compose reading an env file does not export its values into this terminal.
+The TypeScript workflow engine saves checkpoints and triggers to a local SQLite file. The built-in connection check requires no Docker or Flowable password.
 
 ```bash
-set -a
-source .local/flowable/engine.env
-set +a
 pnpm run start:enhanced
 ```
 
-DH listens on `http://127.0.0.1:3001/`. Open the complete URL printed by the terminal on first access; it contains the local access credential. The launcher keeps running in the foreground and does not automatically open a browser.
+DH listens on `http://127.0.0.1:3001/`. Open the complete URL printed by the terminal on first access. It contains the local access credential. The launcher stays in the foreground.
 
 <a id="configure-model-and-connectors"></a>
 
-### 6. Configure a model and optional connectors
+### 5. Configure a model and optional connectors
 
 On first entry, select a local workspace directory, then complete the model setup before sending a chat request or running an analysis node. API keys are managed by the native credential service. You can also provide `DEEPSEEK_API_KEY` through a private environment; no model key is needed for the built-in data-transfer/approval connection check.
 
-Use Plugins → Connectors for official WeCom, Feishu and custom MCP. Configure MES and RAGFlow under Plugins → Installed → Built-in plugin settings. Existing deployments can follow the [enhanced upgrade guide](docs/upgrade-guide/v0.2.3-alpha.3/enhanced-connectors/guide.md). To use MES, append `@deepseek-ai/dsh-tool-postgres-connector` to `dsh.profile.bundles` from step 3, keep the existing entries, and restart DH.
+Use Plugins → Connectors for official WeCom, Feishu, and custom MCP. Install the official WeCom and Feishu plugins and authorize their accounts. See the [connector guide](docs/user/enterprise-connectors.md).
 
-- [Feishu and WeCom](docs/user/enterprise-connectors.md): install the official plugins and authorize their CLI accounts.
-- [RAGFlow](docs/user/ragflow-connector.md): provide an independently running service, an API key and selected knowledge bases.
-- Open **Plugins → MES connector** and enter the PostgreSQL host, port, database, read-only username and password. Check **Enable this connection** and save. For a first check, ask in ordinary chat, “Use the MES connector to list the available schemas. Return their names only.” The machine running DH must be able to reach the database.
+Deployments can install MES and RAGFlow separately and configure them from their respective plugin settings. RAGFlow needs a reachable service, an API key, and selected knowledge bases. MES needs a PostgreSQL server reachable from the DH Host and a read-only account.
 
 <a id="verify-workflow"></a>
 
@@ -139,37 +115,48 @@ Use Plugins → Connectors for official WeCom, Feishu and custom MCP. Configure 
 
 Start with the connection-check template, then configure a model for the simulated risk demonstration. Workflow reviews are handled inside DH.
 
-1. Open Workflow and use the Flowable connection-check template to verify the engine, data transfer, review and waiting steps.
+1. Open Workflow and use the built-in connection-check template to verify the engine, data transfer, review and waiting steps.
 2. To let Agent start a workflow, save and publish the draft first, then manually select that published version in the conversation input area.
-3. Send the execution request. Selection alone does not start a run; ordinary chat cannot start a new workflow.
+3. Send the execution request. Published workflows require manual selection by default. Catalog and direct-tool policies also allow an explicit execution request from ordinary chat.
 4. Review the exact saved inputs in the initiating conversation or Workflow page. DH waits without model polling and continues after approval.
 5. The simulated WeCom risk template requires `scenario=risk` or `scenario=routine`. It does not access WeCom, but its DH analysis nodes still need a model.
 
-See the [workflow reference](packages/business-workflow/workbench/README.md) for the full behavior. The MES connector supports read-only queries in chat. The Flowable MES, SDCC and EIP actions still need integration.
+Use Workflow → Automation triggers for scheduled starts of enabled TypeScript publications. Signed webhooks require Host configuration. Approve automated runs under Workflow → Human tasks. See the [workflow reference](packages/business-workflow/workbench/README.md) for the full behavior. Installed MES connectors can handle read-only queries. The MES, SDCC, and EIP workflow nodes still need corresponding actions.
 
 <a id="daily-use-and-data"></a>
 
 ## Daily use and data
 
-Restart with the password export and `pnpm run start:enhanced` above. Use the same data directory; do not repeat the initialization or rebuild unless the source changed. After source updates, install the locked dependencies and rebuild the enhanced artifacts.
+Restart with `pnpm run start:enhanced` above. Use the same data directory; do not repeat the initialization or rebuild unless the source changed. After source updates, install the locked dependencies and rebuild the enhanced artifacts.
 
 | Item | Default |
 |---|---|
 | DH Web | `127.0.0.1:3001` |
-| Flowable REST | `127.0.0.1:8082/flowable-rest/` |
 | DH profiles, credentials and history | `.local/enhanced-home/` |
-| Private engine password | `.local/flowable/engine.env` |
-| Workflow engine database | Compose named volume `dh-flowable_engine-data` |
+| TypeScript workflow runs and triggers | `.local/enhanced-home/business-workflows.sqlite` |
 
 The launcher accepts `DSH_ENHANCED_PORT` for the DH port, `DSH_ENHANCED_HOME` for its data directory and `DSH_ENHANCED_NODE` for a supported Node executable. Initialization uses `DSH_HOME`, so initialize the same directory that the launcher will use. A project-local `.local/runtime/node`, when present, takes precedence over the default Node unless explicitly overridden.
 
-Ctrl+C stops the foreground DH process. Stop the engine with the following command; its database volume is retained.
+Ctrl+C stops the foreground DH process. Back up the DH data directory before an upgrade or machine move.
+
+<a id="start-flowable"></a>
+
+<details>
+<summary>Legacy Flowable compatibility and migration</summary>
+
+Use the original DH data directory, tenant, engine password, and database volume. Handle existing Flowable runs in the legacy engine. After switching to TypeScript, republish the old versions and select the new version in their conversations.
 
 ```bash
-docker compose --project-name dh-flowable --env-file .local/flowable/engine.env -f packages/business-workflow/workbench/engine/compose.yml stop
+docker compose --project-name dh-flowable --env-file .local/flowable/engine.env -f packages/business-workflow/workbench/engine/compose.yml up -d
+set -a
+source .local/flowable/engine.env
+set +a
+DSH_ENHANCED_WORKFLOW_ENGINE=flowable pnpm run start:enhanced
 ```
 
-Back up the DH directory, private engine env file and engine volume together before an upgrade or machine move. Do not delete the volume or regenerate an existing database password. These data and credentials are not included in Git.
+The [legacy overlay](apps/cli/config/examples/ztt-flowable-legacy/cordis.yml) defaults to `http://127.0.0.1:8082/flowable-rest/`. Back up the original password file and the `dh-flowable_engine-data` volume before an upgrade or move.
+
+</details>
 
 <a id="troubleshooting"></a>
 
@@ -181,7 +168,7 @@ Back up the DH directory, private engine env file and engine volume together bef
 | `profile "enhanced" does not exist` | Complete the guarded initialization in the same DH data directory |
 | Flowable unavailable or unauthorized | Docker engine/container, port 8082, and the same exported `DH_FLOWABLE_PASSWORD` in DH and Compose |
 | Model requests fail | Model selection, account/API key and service access; opening DH is not a model connectivity test |
-| Missing account cards | Check that the enhanced profile lists plugin management and the relevant connector bundle. MES uses `@deepseek-ai/dsh-tool-postgres-connector` |
+| Missing account cards | Check that the enhanced profile lists plugin management and that the relevant connector is installed |
 | Browser access refused | Use the full terminal launch URL and check whether another process owns port 3001 |
 
 <a id="development"></a>

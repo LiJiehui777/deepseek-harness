@@ -46,8 +46,11 @@ async function request(ctx: Context, verb: 'list' | 'get' | 'create', parameters
   const output = await runCli(ctx, ['todo', verb, '--json', JSON.stringify(parameters)], signal, error)
   try {
     const page = object(JSON.parse(output) as unknown)
-    if ((page.errcode !== undefined && page.errcode !== 0) || page.error || !Array.isArray(page.items)) throw new Error()
-    return { items: page.items as unknown[], has_more: page.has_more === true,
+    if ((page.errcode !== undefined && page.errcode !== 0) || page.error) throw new Error()
+    const emptyList = verb === 'list' && page.items_count === 0 && page.has_more === false
+    const items: unknown = page.items === undefined && emptyList ? [] : page.items
+    if (!Array.isArray(items)) throw new Error()
+    return { items: items as unknown[], has_more: page.has_more === true,
       next_cursor: typeof page.next_cursor === 'string' ? page.next_cursor.slice(0, 1024) : '' }
   } catch {
     throw new WorkflowActionError('WECOM_TODOS_INVALID_RESULT')

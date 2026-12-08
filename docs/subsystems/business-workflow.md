@@ -12,6 +12,8 @@ Optional draft `layout` holds finite canvas coordinates keyed by node id. Only t
 
 TS nodes also accept optional `bindingsJson` for action parameters and DH analysis inputs, `outputSchemaJson` for structured DH analysis, and `outputMappingJson` for explicit End results. The native graph pins these fields. See the [data configuration guide](../../packages/business-workflow/workbench/README.md#data-configuration) for reference syntax and trials.
 
+V3 uses ordered condition cases, typed review decisions and return routes, durable loops, and paired parallel blocks. Published V2 definitions continue to compile and run with their original format. The legacy Flowable compiler reports an unsupported control-flow error for fields that require V3. [Advanced control flow](../../packages/business-workflow/workbench/README.md#advanced-control-flow)
+
 ## Runtime projections
 
 The browser-safe [runtime types](../../packages/business-workflow/workbench/src/shared/runtime.ts) are projected from both engines through the authenticated `businessWorkflows` Remote namespace.
@@ -32,21 +34,27 @@ The browser-safe [runtime types](../../packages/business-workflow/workbench/src/
 | `ConversationReviewTask` | Exact process and task ids plus task name, restricted to the initiating conversation. |
 | `ConversationReviews` | Oldest 30 current human tasks, full pending count, attached `following` processes, refresh interval, and engine error; independent of the current binding. |
 | `ConversationFollow` | Owned process id and name, current step, and running/human/wait/settling/blocked phase; projected from the engine without model polling. |
+| `WorkbenchChangeFrame` | Coalesced owner-only invalidation with a sequence, affected resource scopes, and precise or wildcard run ids. |
+| `HumanReviewDecision` | Optional comment and typed form values submitted for an exact review receipt. |
 | `ConversationReviewDetail` | Pinned process evidence and exact human-node `inputJson`; null input means the selected task has ended. |
 | `WorkflowActionView` | Live id, provider, localized labels, availability, read or write effect, and JSON strings for the input and output schemas. |
 | `RetryWorkflowStepOptions` | Local operator confirmation of an unconfirmed external write. The failed attempt receipt is supplied separately. |
 | `WorkflowSubPluginView` | Publication access policy, nesting permission, settings revision, maximum side effect, and current dependency health. |
 | `ConfigureWorkflowSubPluginRequest` | Local operator update against an exact workflow id and expected settings revision. |
+| `SaveWorkflowTriggerRequest` | Local operator settings for a schedule or signed webhook, with an expected settings revision and a credential reference when needed. |
+| `WorkflowTriggerView` | Configured rule, timing, last delivery and run id, error code, webhook path, and credential readiness. |
 | `EngineHealth` | `connected`, `version`, `error`, the optional engine kind, and the Host-selected browser refresh interval. |
-| `ProcessSummary` | Instance id, name, `running`/`completed`/`canceled` status, start and end times. The list returns the newest 30 owned runs. |
-| `ProcessDetail` | Summary plus submitted draft and input JSON, current work items, completed node ids, persisted per-node output JSON, `ownerSessionId`, `workflowId`, and `workflowVersion`. Nested instances can additionally expose the parent or current child run id. |
-| `EngineWorkItem` | Engine id, editor node id, name, kind, waiting/executing/unavailable/failed status, and a non-secret error code. A failed native item can expose `retryable` and an `uncertainStep` flag for unconfirmed writes. |
+| `ProcessSummary` | Instance id, name, `running`/`completed`/`canceled` status, start and end times. The list returns the newest 30 owned runs. Native runs include source and pending-review status. |
+| `ProcessDetail` | Summary plus submitted draft and input JSON, current work items, completed node ids, persisted per-node output JSON, `ownerSessionId`, `workflowId`, and `workflowVersion`. Native details can include previous visits and loop-item outputs. Nested instances can show the parent or current child run id. |
+| `EngineWorkItem` | Engine id, editor node id, name, kind, waiting/executing/unavailable/failed status, and a non-secret error code. Items inside a parallel block identify their branch. An active V3 approval can expose its form and rework policy. A failed native item can expose `retryable` and an `uncertainStep` flag for unconfirmed writes. |
 
 Review and wait methods require the current item of the corresponding kind in an owned instance. There is no operation for completing an arbitrary node. Persisted instances remain independent of editor changes and browser previews. The [execution decision](../../.agents/notes/implemented/feature/2026-11-02-flowable-business-execution.md) explains engine ownership and analysis restrictions.
 
+In native mode, the workbench subscribes to changes in catalog, actions, subplugins, triggers, and runs. Conversation streams are scoped to an authenticated local session and begin with its current inbox. Native changes are coalesced in a 50 ms window. An open detail reads only the affected run. Flowable instances use a compatibility refresh interval.
+
 ## Host action registry
 
-The workbench owns `ctx.workflowActions`. A Host plugin calls `register(definition)` in its Cordis scope and can invoke the returned disposer to withdraw the action before the scope closes. The definition supplies an id, bilingual labels, input and output schemas, availability, a read or write effect, and an execution handler. `get(id)` and `list()` return descriptors. `execute(id, input, execution)` validates the parameters and output, enforces the pinned effect, and cancels the call when its registration is withdrawn. The WeCom adapter demonstrates how a future Feishu provider can register fixed CLI operations through the shared `ctx.cliAccounts` service.
+The workbench owns `ctx.workflowActions`. A Host plugin calls `register(definition)` in its Cordis scope and can invoke the returned disposer to withdraw the action before the scope closes. The definition supplies an id, bilingual labels, input and output schemas, availability, a read or write effect, and an execution handler. `get(id)` and `list()` return descriptors. `execute(id, input, execution)` validates the parameters and output, enforces the pinned effect, and cancels the call when its registration is withdrawn. WeCom and Feishu register fixed CLI operations through the shared `ctx.cliAccounts` service.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -63,6 +71,33 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 Route each authorized request to the engine that owns its publication or instance.
 
 ```ts cordis-catalog
+/**
+ * List the automation rules owned by this local operator.
+ * @returns saved rules and their most recent delivery status.
+ */
+@Remote triggers(): Promise<WorkflowTriggerView[]>
+
+/**
+ * Apply trigger settings at the operator's current revision.
+ * @param request - owner-supplied workflow configuration.
+ * @returns the saved rule and its status.
+ */
+@Remote async saveTrigger(request: SaveWorkflowTriggerRequest): Promise<WorkflowTriggerView>
+
+/**
+ * Remove a trigger while retaining accepted instances.
+ * @param id - selected trigger.
+ * @param expectedRevision - revision the operator reviewed.
+ */
+@Remote async deleteTrigger(id: string, expectedRevision: number): Promise<void>
+
+/**
+ * Launch a trigger with its fixed operator-supplied inputs.
+ * @param id - enabled trigger.
+ * @returns the newly accepted workbench instance.
+ */
+@Remote async runTriggerNow(id: string): Promise<ProcessDetail>
+
 /** Read a local conversation's workflow binding and current published choices.
  * @param sessionId - trusted authenticated UI's target Session.
  * @returns committed binding, available versions, and current Agent activity.
@@ -76,6 +111,21 @@ Route each authorized request to the engine that owns its publication or instanc
  * @throws when called from an Agent initiator rather than the authenticated UI.
  */
 @Remote async selectConversationWorkflow(sessionId: SessionId, request: SelectConversationWorkflowRequest): Promise<ConversationWorkflowState>
+
+/**
+ * Watch changes to the local operator's catalog and native runs.
+ * @param signal - remote observation lifetime.
+ * @returns an initial invalidation and coalesced changes for the affected workbench slices.
+ */
+@Remote({ mode: 'stream' }) async *watchWorkbench(signal: AbortSignal): AsyncIterable<WorkbenchChangeFrame>
+
+/**
+ * Follow pending reviews and owned runs of one local conversation.
+ * @param sessionId - initiating local Session.
+ * @param signal - remote observation lifetime.
+ * @returns the initial inbox and refreshed snapshots when its owned evidence changes.
+ */
+@Remote({ mode: 'stream' }) async *watchConversationReviews(sessionId: SessionId, signal: AbortSignal): AsyncIterable<ConversationReviews>
 
 /** Read current local-operator reviews started by this conversation, including earlier bindings.
  * @param sessionId - authenticated UI's local initiating Session.
@@ -109,10 +159,11 @@ Route each authorized request to the engine that owns its publication or instanc
  * @param sessionId - authenticated UI's local initiating Session.
  * @param id - owned process.
  * @param taskId - exact current task; stale submissions reject.
- * @param approved - true continues, false terminates the process.
+ * @param approved - true continues, false applies the pinned rejection behavior.
+ * @param decision - optional opinion and typed review fields.
  * @returns refreshed process state after the existing operator review operation.
  */
-@Remote async reviewFromConversation(sessionId: SessionId, id: ProcessId, taskId: WorkItemId, approved: boolean): Promise<ProcessDetail>
+@Remote async reviewFromConversation(sessionId: SessionId, id: ProcessId, taskId: WorkItemId, approved: boolean, decision?: HumanReviewDecision): Promise<ProcessDetail>
 
 /** List this deployment's saved drafts and active publications.
  * @returns durable templates.
@@ -200,13 +251,14 @@ Route each authorized request to the engine that owns its publication or instanc
 @Remote async detail(id: ProcessId): Promise<ProcessDetail>
 
 /**
- * Handle only a current engine human task; overlapping or stale reviews reject, and rejection cancels the process.
+ * Apply a decision to one current human task.
  * @param id - owning process.
  * @param taskId - open task identity.
  * @param approved - explicit local-operator decision.
+ * @param decision - optional opinion and typed review fields.
  * @returns refreshed state.
  */
-@Remote async review(id: ProcessId, taskId: WorkItemId, approved: boolean): Promise<ProcessDetail>
+@Remote async review(id: ProcessId, taskId: WorkItemId, approved: boolean, decision?: HumanReviewDecision): Promise<ProcessDetail>
 
 /**
  * Deliver an operator-confirmed event to a current receive task.
@@ -246,4 +298,24 @@ Route each authorized request to the engine that owns its publication or instanc
 Types: [SessionId](core.md)
 
 Source: [`packages/business-workflow/workbench/src/index.ts`](../../packages/business-workflow/workbench/src/index.ts)
+
+<a id="workflow-actions-events"></a>
+
+### `workflow-actions/*` events
+
+<a id="workflow-actionschanged--emit"></a>
+
+#### `workflow-actions/changed` — emit
+
+A workflow action entered or left the Host catalog.
+
+```ts cordis-catalog
+/**
+ * A workflow action entered or left the Host catalog.
+ * @mode emit
+ */
+'workflow-actions/changed'(): void
+```
+
+Source: [`packages/business-workflow/workbench/src/host/action-registry.ts`](../../packages/business-workflow/workbench/src/host/action-registry.ts)
 <!-- END GENERATED cordis-surface -->

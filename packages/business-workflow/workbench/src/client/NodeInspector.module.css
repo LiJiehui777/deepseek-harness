@@ -91,3 +91,33 @@ textarea.control { padding: 10px; font: inherit; line-height: 1.7; resize: verti
 }
 .debugError { color: var(--dsw-alias-state-error-primary); margin: 0; font-size: 12px; }
 .section .mappingTitle { margin-top: 14px; }
+
+.advancedControls, .ruleGroup {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.advancedControls { margin-top: 10px; }
+
+.advancedControls:is(details) { display: block; }
+
+.advancedControls > summary { cursor: pointer; }
+
+.advancedControls[open] > :not(summary) { margin-top: 10px; }
+
+.ruleGroup {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+}
+
+.ruleGroup legend { overflow-wrap: anywhere; }
+
+.check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}

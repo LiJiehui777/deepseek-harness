@@ -1,6 +1,6 @@
 /** Browser-local test samples and packaging for the selected node trial. */
 import { assertWorkflowDataFields } from './action-params.ts'
-import { upstreamNodeIds } from './draft.ts'
+import { trialTopologyNode, upstreamNodeIds } from './draft.ts'
 import type { TestWorkflowNodeRequest } from './runtime.ts'
 import type { DraftNode, WorkflowDraft } from './types.ts'
 
@@ -73,10 +73,7 @@ export function makeTrialRequest(draft: WorkflowDraft, node: DraftNode, debug: D
   readDebugSample(sampleJson)
   return { nodeId: node.id, sampleJson, draftJson: JSON.stringify({ version: 1, draft: {
     id: draft.id, name: draft.name, description: draft.description,
-    nodes: draft.nodes.map(value => value.id === node.id ? value : {
-      id: value.id, kind: value.kind, action: value.action, name: '', instruction: '', field: '', role: '', source: '',
-      next: value.next, otherwise: value.otherwise,
-    }),
+    nodes: draft.nodes.map(value => value.id === node.id ? value : trialTopologyNode(value.id, value.kind, value)),
   } }) }
 }
 

@@ -36,9 +36,9 @@ Independent of model requests.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Version 2 currently represents the existing acyclic editor subset. Each bound input refers to startup data or one completed predecessor. The shape reserves separate edges from nodes so the workflow editor can evolve independently of the execution contract.
+- Both versions keep forward routes acyclic. V3 adds ordered condition groups, bounded iteration, explicit review returns, and mutually paired parallel blocks. Each parallel block occupies one level. Publish and call a child workflow for deeper composition.
 
 <a id="dev-note"></a>
 ### Dev Note
 
-The workbench accepts v1 drafts. The engine reads the converted, pinned v2 execution graph.
+The workbench accepts v1 editor drafts. The native engine pins and reads V2 or V3 execution graphs. The browser bundles only the shared control-flow wire contracts from this package.

@@ -1,9 +1,9 @@
 /** Editor data assembly for structural output and local sample reuse. */
 import { expect, it } from 'vitest'
-import { resolveNodeInput } from '@deepseek-ai/dsh-business-workflow-core'
+import { foreachInput, resolveNodeInput, type ForeachNode } from '@deepseek-ai/dsh-business-workflow-core'
 import { analysisResult, analysisOutputSchema } from '../src/host/agent.ts'
 import { compileTrialNode } from '../src/host/typescript-graph.ts'
-import { createTemplate, parseDraft } from '../src/shared/draft.ts'
+import { createTemplate, parseDraft, removeNode, serializeDraft } from '../src/shared/draft.ts'
 import { automaticLayout, canConnectWorkflow, setWorkflowPositions } from '../src/shared/layout.ts'
 import { emptyDebugState, makeTrialRequest, readDebugSample } from '../src/shared/debug-samples.ts'
 
@@ -59,4 +59,71 @@ it('lays a branch out by depth, moves only the selected node and rejects reverse
   expect(moved.nodes).toBe(draft.nodes)
   expect(canConnectWorkflow(draft, 'fork-2', 'next', 'fork-1')).toBe(false)
   expect(canConnectWorkflow(draft, 'fork-1', 'otherwise', 'fork-3')).toBe(true)
+})
+
+
+it('follows case and parallel outlets when an adjacent node has unfinished settings', () => {
+  const draft = createTemplate('partial', 'Partial draft', '', [
+    { kind: 'start', name: 'Start' }, { kind: 'action', name: 'Read', action: 'core.echo' },
+    { kind: 'condition', name: 'Split', instruction: 'Check the input' },
+    { kind: 'parallel', name: 'Fork' }, { kind: 'action', name: 'Trial', action: 'core.echo' },
+    { kind: 'human', name: 'Review', role: 'Owner' }, { kind: 'end', name: 'End' },
+  ])
+  const [start, reader, condition, fork, selected, review, end] = draft.nodes
+  condition!.next = end!.id
+  condition!.otherwise = end!.id
+  condition!.cases = [{ id: 'route', label: '', next: fork!.id, match: 'all',
+    rules: [{ input: { from: 'inputs', path: ['selected'] }, operator: 'exists' }] }]
+  fork!.branches = [{ id: 'route-a', label: '', next: selected!.id }, { id: 'route-b', label: 'B', next: '' }]
+  review!.reviewFields = [{ name: '', type: 'string', description: '', required: false }]
+  selected!.bindingsJson = '{"value":"{{nodes.partial-1.result}}"}'
+  const original = JSON.stringify({ version: 1, draft })
+  expect(() => parseDraft(original)).toThrow('WORKFLOW_NODE_DATA_INVALID')
+  expect(() => parseDraft(original, condition!.id)).toThrow('WORKFLOW_NODE_DATA_INVALID')
+  const compiled = compileTrialNode(parseDraft(original, selected!.id), selected!.id)
+  expect(compiled.upstream).toEqual(new Set([start!.id, reader!.id, condition!.id, fork!.id]))
+  const request = makeTrialRequest(draft, selected!, { ...emptyDebugState,
+    pinnedOutputs: { [reader!.id]: '{"result":"sample"}', [review!.id]: '{"result":"unrelated"}' } })
+  const packaged = compileTrialNode(parseDraft(request.draftJson, request.nodeId), request.nodeId)
+  expect(packaged.upstream).toEqual(compiled.upstream)
+  expect(JSON.parse(request.sampleJson!)).toEqual({ inputs: {}, nodes: { [reader!.id]: { result: 'sample' } } })
+  selected!.paramsJson = '[]'
+  expect(() => parseDraft(JSON.stringify({ version: 1, draft }), selected!.id)).toThrow('WORKFLOW_ACTION_PARAMS_INVALID')
+})
+
+it('clears paired and rework references when the referenced node is deleted', () => {
+  const draft = createTemplate('remove-control', 'Remove control node', '', [
+    { kind: 'start', name: 'Start' }, { kind: 'action', name: 'Prepare', action: 'core.echo' },
+    { kind: 'parallel', name: 'Fork' }, { kind: 'join', name: 'Join' },
+    { kind: 'human', name: 'Review', role: 'Owner' }, { kind: 'end', name: 'End' },
+  ])
+  const [, prep, fork, join, review] = draft.nodes
+  fork!.joinNodeId = join!.id
+  join!.parallelNodeId = fork!.id
+  review!.rejectAction = 'rework'
+  review!.rejectTargetNodeId = prep!.id
+  const withoutJoin = removeNode(draft, join!.id)
+  const withoutFork = removeNode(draft, fork!.id)
+  const withoutPrep = removeNode(draft, prep!.id)
+  expect(parseDraft(serializeDraft(withoutJoin)).nodes.find(node => node.id === fork!.id)?.joinNodeId).toBeUndefined()
+  expect(parseDraft(serializeDraft(withoutFork)).nodes.find(node => node.id === join!.id)?.parallelNodeId).toBeUndefined()
+  expect(parseDraft(serializeDraft(withoutPrep)).nodes.find(node => node.id === review!.id)).toMatchObject({ rejectAction: 'rework' })
+  expect(withoutPrep.nodes.find(node => node.id === review!.id)?.rejectTargetNodeId).toBeUndefined()
+  expect(withoutJoin.nodes.find(node => node.id === review!.id)?.rejectTargetNodeId).toBe(prep!.id)
+  expect([fork!.joinNodeId, join!.parallelNodeId, review!.rejectTargetNodeId]).toEqual([join!.id, fork!.id, prep!.id])
+})
+
+it('applies the byte limit to the complete per-item parameters', () => {
+  const loop: ForeachNode = { id: 'loop', kind: 'foreach', name: 'Loop', maxIterations: 10, bodyKind: 'action', action: 'core.echo',
+    itemsSource: { from: 'inputs', path: ['items'] }, itemBindingsJson: '{"payload":"{{item}}"}' }
+  const values = { inputs: {}, output: () => undefined }
+  const maximum = 256 * 1024
+  const envelope = Buffer.byteLength('{"payload":"","prefix":"x"}')
+  const payload = '验'.repeat(Math.floor((maximum - envelope) / 3)) + 'x'.repeat((maximum - envelope) % 3)
+  expect(foreachInput({ ...loop, paramsJson: '{"prefix":"x"}' }, values, payload, 0)).toEqual({ prefix: 'x', payload })
+  expect(() => foreachInput({ ...loop, paramsJson: '{"prefix":"xx"}' }, values, payload, 0)).toThrow('WORKFLOW_BINDING_VALUE_TOO_LARGE')
+  expect(() => foreachInput({ ...loop, paramsJson: '["not an object"]' }, values, 'sample', 0)).toThrow('WORKFLOW_BINDING_EXPRESSION_INVALID')
+  expect(() => foreachInput({ ...loop, paramsJson: 'null', itemBindingsJson: undefined }, values, 'sample', 0)).toThrow('WORKFLOW_BINDING_EXPRESSION_INVALID')
+  expect(foreachInput({ ...loop, paramsJson: '{"payload":"default","prefix":"x"}' }, values, 42, 0)).toEqual({ payload: 42, prefix: 'x' })
+  expect(foreachInput({ ...loop, itemBindingsJson: undefined }, values, 42, 0)).toBe(42)
 })

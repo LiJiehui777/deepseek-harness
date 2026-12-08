@@ -29,6 +29,11 @@ describe('viewer endpoint classification', () => {
 })
 
 describe('owner-only namespaces', () => {
+  it('keeps workflow changes and conversation approvals out of shared viewer streams', () => {
+    expect(VIEWER_ENDPOINT_CLASSES['businessWorkflows/watchWorkbench']).toBe('owner-only')
+    expect(VIEWER_ENDPOINT_CLASSES['businessWorkflows/watchConversationReviews']).toBe('owner-only')
+  })
+
   it('classifies every permission preset endpoint, read or write, as owner-only', () => {
     const presets = Object.entries(VIEWER_ENDPOINT_CLASSES)
       .filter(([endpoint]) => endpoint.startsWith('permissionPresets/'))

@@ -9,38 +9,43 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Design business workflows inside DH and execute pinned revisions through Flowable or the TypeScript engine. Configure nodes and data references, inspect durable instances, handle human tasks, and deliver explicit wait confirmations. DH analysis runs with no tools. MES, SDCC, and EIP actions remain waiting until their connectors are implemented. Save drafts to the server and publish them for DH to discover and start from a conversation. Published versions and engine runs survive reload.
+Design business workflows inside DH and execute pinned revisions through the native TypeScript engine. Configure nodes and data references, inspect durable instances, handle human tasks, and deliver explicit wait confirmations. DH analysis runs with no tools. MES, SDCC, and EIP actions remain waiting until their connectors are implemented. Save drafts to the server and publish them for DH to discover and start from a conversation. Published versions and engine runs survive reload.
 
 ## Table of Contents
 
 - [Use this package](#use-this-package)
 - [Execution semantics](#execution-semantics)
 - [Data configuration and single-node tests](#data-configuration)
+- [Automation triggers](#automation-triggers)
+- [Advanced control flow](#advanced-control-flow)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
 
 ## Use this package
 
-The [ZTT overlay](../../../apps/cli/config/examples/ztt/cordis.yml) enables the sidebar panel and supplies all Host configuration. The generic Web bundle leaves the package disabled. Browser operations use the authenticated DH Typert Remote namespace `businessWorkflows`; engine credentials stay on the Host and resolve through `passwordEnv` per request.
-
-The local engine [Compose file](engine/compose.yml) pins Flowable 8.0.0, binds port 8082 to loopback, and stores its H2 database in a named volume. Set `DH_FLOWABLE_PASSWORD` in a private environment file and make the same credential reference available to DH; run `docker compose --project-name dh-flowable --env-file .local/flowable/engine.env -f packages/business-workflow/workbench/engine/compose.yml up -d` from the repository. Do not delete the volume to restart the engine.
-
-Flowable configuration requires `baseUrl`, `username`, `passwordEnv`, `tenantId`, `requestTimeoutMs`, `pollIntervalMs`, `analysisTimeoutMs`, `lockDurationMs`, and `maxTemplates`. The lease must exceed the analysis deadline plus three REST deadlines. Remote engines require HTTPS. Each deployment uses a dedicated tenant and tenant-specific external-job topics. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-business-workflow-workbench) owns field validation.
-
-From an initialized enhanced profile, add the [TypeScript overlay](../../../apps/cli/config/examples/ztt-typescript/cordis.yml) after ZTT.
+The [ZTT overlay](../../../apps/cli/config/examples/ztt/cordis.yml) enables the sidebar and starts the TypeScript engine by default. Run the enhanced launcher after initializing the profile. DH routes `business_workflow_runtime` and `business_workflow_triggers` to `business-workflows.sqlite` under the active DH data directory. The generic Web bundle leaves the workbench disabled. The browser uses the authenticated `businessWorkflows` Remote namespace.
 
 ```bash
-DSH_ENHANCED_WORKFLOW_ENGINE=typescript pnpm run start:enhanced
+pnpm run start:enhanced
 ```
 
-New manual runs and newly published versions use TypeScript. The concurrency limit applies when the TypeScript engine is selected. The overlay sends only the runtime domain to the SQLite file `business-workflows.sqlite` under the active DH data directory. Keep the same DH home and Flowable tenant, volume and credentials to view and handle older instances in the same UI. Earlier Flowable publications continue on Flowable until republished, and conversation bindings must be selected again for a new version. For a deployment with no legacy runs, omit the three optional Flowable connection fields in the TypeScript overlay.
+<details>
+<summary>Legacy Flowable compatibility</summary>
+
+The [legacy overlay](../../../apps/cli/config/examples/ztt-flowable-legacy/cordis.yml) selects Flowable explicitly. The [Compose file](engine/compose.yml) pins Flowable 8.0.0, binds port 8082 to loopback, and keeps the H2 data in a named volume. Reuse the existing DH home, `tenantId`, Flowable volume, and engine password. See the [start commands](../../../README.md#start-flowable).
+
+Flowable uses `baseUrl`, `username`, `passwordEnv`, `tenantId`, `requestTimeoutMs`, `pollIntervalMs`, `analysisTimeoutMs`, `lockDurationMs`, and `maxTemplates`. The lease must exceed the analysis deadline plus three REST deadlines. Remote engines require HTTPS. The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-business-workflow-workbench) defines validation. New TypeScript work uses republished versions and updated conversation selections.
+
+</details>
 
 Use the integration-check template to exercise built-in data passing, human review, receive waits, and conditions. `core.echo` passes selected input without external operations. Advanced settings contains workflow input declarations and starts collapsed. Developer debugging also starts collapsed and contains JSON inputs, manual execution, and simulated previews; its initial JSON is `{}`. For everyday use, select the published workflow in a conversation and request execution there. Conditions compare the selected input field with a JSON scalar (`eq` or `neq`) or test field existence. The default integration-check condition reads the startup `approved` field. User text never becomes a script or EL expression.
 
 The WeCom todo review template reads pending todos, passes them to DH for recommendations, and stops at human review. Enable the official WeCom plugin in the active profile and authorize a bot with access to todos. The template reads the first page through the plugin’s CLI and account, with 10 pending items by default. The node validates and projects the CLI output before passing it to the workflow, and it makes no model request. The result retains pagination and truncation facts; this example creates no todos or messages and completes none. Missing connection or permission stops the node with a settings hint.
 
 TS workflows offer `wecom.todos.list`, `wecom.todos.get`, and `wecom.todos.create` in the action selector. Fixed JSON parameters include `{"limit":20,"cursor":"cursor from the previous page"}` for listing, `{"todo_id":"td_example"}` for details, and `{"title":"Review the inspection report"}` for creating a personal todo. Detail and create actions can also receive a bound upstream object. Create verifies the official account's current authorization and creates one personal todo per call. [WeCom CLI todo commands](https://github.com/WecomTeam/wecom-cli/tree/main/skills/wecomcli-todo/references)
+
+TS workflows also provide `feishu.tasks.list`, `feishu.doc.read`, and `feishu.tasks.create` after authorizing the official Feishu plugin. The task list accepts up to 20 items per page and returns `next_cursor`. The document action returns bounded, redacted Markdown. Task creation verifies the current user account and follows the workflow’s local approval gate.
 
 After enabling a managed MCP server in Connectors, its inline callable tools enter the action selector. Disconnecting or disabling the server withdraws those actions. Drafts retain their selected action ids. MCP tools are treated as external writes by default. Deployments can allow exact action ids in `mcpReadOnlyActions` when the server also declares `readOnlyHint`. Interrupted MCP calls require operator intervention. Configure credentials through Connectors.
 
@@ -62,9 +67,30 @@ Enable Allow embedding in other workflows to offer the publication as a TS workf
 
 Conversation cards above the composer emphasize the current execution state and exact review task. Running cards show the last completed business step and current checkpoint; result feedback is a later phase, not a prediction of a condition branch. Workflow names remain secondary in the footer, and a simulated-data tag derives from the pinned graph. View progress opens completed and current steps, saved outputs, and expandable instance information, and offers retry for failed TS steps. The initiating conversation must own the run. Refresh and explicit follow-resume controls are in More actions.
 
-Pending human tasks include runs from earlier workflow bindings. Each task name appears once beside its Open review button. Review details show the pinned node input and expandable upstream evidence. Approval continues the same run. Rejection terminates it. The workflow-page entry remains available. Both entries refresh engine state, and a detail already open for a finished task never switches to the next approval. The card shows the oldest 30 pending tasks and their full count; later tasks appear as earlier ones finish. After the conversation history opens and the Host activates the session, the card restores tasks from the engine. Read errors offer a refresh. If a submission is unconfirmed, refresh the exact task before trying to submit again.
+Pending human tasks include runs from earlier workflow bindings. Each task name appears once beside its Open review button. Review details show the pinned node input and expandable upstream evidence. Approval continues the same run. The pinned rejection policy determines whether rejection terminates the run or returns it to an upstream step. The workflow-page entry remains available. Both entries refresh engine state, and a detail already open for a finished task never switches to the next approval. The card shows the oldest 30 pending tasks and their full count; later tasks appear as earlier ones finish. After the conversation history opens and the Host activates the session, the card restores tasks from the engine. Read errors offer a refresh. If a submission is unconfirmed, refresh the exact task before trying to submit again.
 
 Starting from an Agent tool attaches the run to its initiating conversation. The successful start result uses the native conclusion marker to stop further model steps; the existing `agent/turn-stopping` extension keeps that turn pending while the selected engine executes or waits for human input. Waiting makes no model requests. Human approval lets the engine run subsequent nodes; completion, termination, or a blocked step delivers bounded saved evidence into the original Session and resumes its Agent for a final response. The card displays this wait and later execution. Failed TS steps can be retried from the run list or the original conversation’s progress dialog. When a write outcome is uncertain, check the external system and confirm the write had no effect before retrying. DH resumes following the same run and reuses completed steps and approvals. Use Continue with DH to attach an older run explicitly. Stop cancels conversation following; it does not cancel the engine process.
+
+<a id="automation-triggers"></a>
+
+## Automation triggers
+
+Open Workflow → Automation triggers and select an enabled TypeScript publication. Set a fixed interval of at least 60 seconds, a daily or weekly time in an IANA time zone, or a five-field cron rule. The trigger stores fixed inputs, a cooldown, and a concurrency limit. The scheduler skips missed times after Host downtime or sleep. New runs use the current publication. Review automated runs under Workflow → Human tasks.
+
+For signed HTTP callbacks, set `enableHttpWebhooks: true` in the workbench Host configuration and restart DH. The Host resolves the configured credential reference. For webhook starts, copy the trigger path from the workbench. For external wait completion, configure a callback credential reference on the wait node, then copy the path from the waiting instance. A wait without an external callback credential can be completed by the local operator.
+
+```http
+POST /api/business-workflows/hooks/trigger/<pathToken>
+POST /api/business-workflows/hooks/wait/<runId>/<receipt>
+```
+
+Send a JSON object with `X-DH-Timestamp` (Unix seconds), `X-DH-Delivery` (1–128 letters, digits, dots, underscores, or hyphens), and `X-DH-Signature` (`sha256=<hex>`). Compute HMAC-SHA256 over the following UTF-8 prefix and the original body bytes. Sign the exact path and omit the query string.
+
+```text
+timestamp + "." + delivery + "." + pathname + "." + rawBody
+```
+
+The default clock tolerance is 300 seconds and the default body limit is 64 KiB. An invalid signature or expired timestamp returns `401`. A wait without a configured credential returns `403`. Repeat the same delivery id and body to retrieve the original run id. A reused id with a changed body returns `409`. An oversized body returns `413`; a cooldown or concurrency limit returns `429`. Webhook input mappings can reference the incoming body under `inputs`. A verified wait event is available to descendants as `{{nodes.wait-id.event.field}}` in addition to the usual wait result.
 
 ## Execution semantics
 
@@ -103,7 +129,7 @@ Use the node id shown in the editor. Dynamic keys replace matching fixed keys. R
 
 For DH analysis, set the **Structured output** JSON Schema. DH checks a JSON value or a single complete JSON code block against the same schema subset used by DH tools. Downstream conditions can read fields such as `result.requiresReview`. The optional **Workflow output mapping** on the End node uses the same reference syntax. The mapped value is stored as `result` and returned to a parent workflow.
 
-In **Node test and samples**, enter an input sample and choose **Test this node**. A step can be tested while its successors are still being edited. Pin its output or enter redacted mock JSON manually. Downstream trials use pinned ancestors without executing them again. Samples stay in the active browser editor and are excluded from saved drafts and exports.
+In **Node test and samples**, enter an input sample and choose **Test this node**. The test validates the selected node and uses the draft connections to find its upstream samples, so you can keep editing the other nodes. Pin its output or enter redacted mock JSON manually. Downstream trials use pinned ancestors without executing them again. Samples stay in the active browser editor and are excluded from saved drafts and exports.
 
 The authenticated local operator can call `businessWorkflows.testNode({ draftJson, nodeId, sampleJson })`. In `sampleJson`, supply startup data under `inputs` and use `nodes` to supply the saved output envelope of each referenced upstream step.
 
@@ -118,6 +144,19 @@ The authenticated local operator can call `businessWorkflows.testNode({ draftJso
 ```
 
 The reply contains `inputJson` and `outputJson`. Reads and analysis use the current connector and model configuration. Conditions and mapped End nodes can be evaluated with samples alone. Trials create no workflow instance. To verify a write action, run a workflow through its configured approval path.
+
+<a id="advanced-control-flow"></a>
+
+## Advanced control flow
+
+The TypeScript engine publishes standard drafts as `ts-v2:` and drafts with the extended control flow as `ts-v3:`. The engine reads both publication formats and resumes existing SQLite checkpoints.
+
+- **Condition.** Add up to eight ordered branches. A branch can require all rules or any rule. The first match wins and the Otherwise connection handles the remaining cases. The saved result includes `matchedCaseId` and `matchedLabel`. Use equality, numeric comparisons, containment, membership, and empty or missing values.
+- **Human review.** Configure review fields, comments, and a return to a visited upstream step. A return route must stay within its parallel section or cover the whole paired block. The compiler rejects return routes that cross a write action. Approval results expose `comment` and `fields`. Later steps can use `{{feedback.comment}}` and `{{feedback.count}}`. An analysis step receives the latest feedback when it runs again.
+- **For each.** Choose an array field and an action, DH analysis, or published child workflow. Each item gets its own checkpoint. Use `{{item}}`, `{{item.field}}`, and the zero-based `{{index}}` in body bindings. The default limit is 20 and the hard limit is 50. Set the overflow policy to stop or truncate. Retry resumes the failed item. A read-only trial runs up to three items. Switching the loop action clears its fixed parameters. The combined fixed and dynamic parameters for one item are limited to 256 KiB.
+- **Parallel branches and Join.** Pair a fork with a join and connect two to six disjoint branches. Each branch has its own approval, wait, and retry receipt and shares the global step limit. Choose whether a branch failure pauses its siblings or lets them finish. The next node reads the last output from each branch under `nodes.<joinId>.result.<branchId>`.
+
+Open an instance's **Output history** to inspect earlier review rounds and loop items. Approval cards in the workbench and originating conversation receive TypeScript state changes through a stream. The client refreshes through requests while reconnecting or while active legacy Flowable runs need observation.
 
 ## Model Experience
 
@@ -177,7 +216,7 @@ The stable prefix is shared across analysis messages. Each private Session has i
 
 - MES, SDCC, EIP, ledger, and report connector actions require a separate workbench integration. The analysis worker cannot perform their operations.
 - Human roles and wait confirmations use DH local authentication; enterprise identities, role membership, and authenticated upstream callbacks require separate integration.
-- Failed or uncertain jobs do not automatically retry. Workflow tools admit only local conversations and query or cancel only runs started by that exact conversation. Distributed start deduplication, bounded loops, arbitrary BPMN import, and structured model-output mappings remain separate work.
+- Failed or uncertain jobs do not automatically retry. Workflow tools admit only local conversations and query or cancel only runs started by that exact conversation. Distributed start deduplication and arbitrary BPMN import remain outside this workbench.
 
 ### Dev Note
 

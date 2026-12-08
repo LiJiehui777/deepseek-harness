@@ -31,7 +31,7 @@ it('coalesces polling, sends one exact decision, and refreshes pending tasks aft
   await controller.load()
   face.decideReview(true); face.decideReview(false)
   await controller.load()
-  expect(review).toHaveBeenCalledExactlyOnceWith(owner, task.processId, task.taskId, true)
+  expect(review).toHaveBeenCalledExactlyOnceWith(owner, task.processId, task.taskId, true, undefined)
   expect(committed).toHaveBeenCalledTimes(1)
   expect(source.getSnapshot().decision).toBe('approved')
   expect(source.getSnapshot().inbox?.items).toEqual([])
@@ -96,7 +96,7 @@ it('drains an accepted decision queued behind a read when its Session scope is d
   expect(drained).toBe(false)
   resolveRead(ok(detail()))
   await refreshing; await disposal
-  expect(review).toHaveBeenCalledExactlyOnceWith(owner, task.processId, task.taskId, true)
+  expect(review).toHaveBeenCalledExactlyOnceWith(owner, task.processId, task.taskId, true, undefined)
   face.decideReview(false)
   expect(review).toHaveBeenCalledTimes(1)
 })

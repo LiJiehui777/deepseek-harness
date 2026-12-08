@@ -4,8 +4,10 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import type { RemoteWatch, WatchFactory } from './remote-watch.ts'
+import type { SaveWorkflowTriggerRequest, WorkflowTriggerView } from '../shared/triggers.ts'
 import type { ConfigureWorkflowSubPluginRequest, TestWorkflowNodeRequest, TestWorkflowNodeResult, WorkflowSubPluginView } from '../shared/runtime.ts'
-import type { EngineHealth, ProcessDetail, ProcessId, ProcessSummary, RetryWorkflowStepOptions, StartProcessRequest, WorkItemId, WorkflowTemplate, SaveTemplateRequest, StartPublishedRequest } from '../shared/runtime.ts'
+import type { HumanReviewDecision, WorkbenchChangeFrame, WorkbenchChangeScope, EngineHealth, ProcessDetail, ProcessId, ProcessSummary, RetryWorkflowStepOptions, StartProcessRequest, WorkItemId, WorkflowTemplate, SaveTemplateRequest, StartPublishedRequest } from '../shared/runtime.ts'
 
 /** Browser projection of engine reads and one pending operator operation. */
 export interface EngineState {
@@ -18,6 +20,7 @@ export interface EngineState {
   busy: boolean
   testingNodeId: string | null
   error: string
+  triggerRevision?: number
 }
 /** Plain callbacks and an observable bound by the renderer as useEngine. */
 export interface EngineFace {
@@ -28,11 +31,15 @@ export interface EngineFace {
   refreshEngine: () => void
   testNode: (request: TestWorkflowNodeRequest) => Promise<TestWorkflowNodeResult>
   configureSubPlugin: (request: ConfigureWorkflowSubPluginRequest) => void
+  listTriggers: () => Promise<WorkflowTriggerView[]>
+  saveTrigger: (request: SaveWorkflowTriggerRequest) => Promise<WorkflowTriggerView>
+  deleteTrigger: (id: string, revision: number) => Promise<void>
+  runTriggerNow: (id: string) => Promise<ProcessDetail>
   startPublishedProcess: (request: StartPublishedRequest) => void
   startProcess: (request: StartProcessRequest) => void
   openProcess: (id: ProcessId) => void
   retryProcess: (id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions) => void
-  reviewProcess: (id: ProcessId, task: WorkItemId, approve: boolean) => void
+  reviewProcess: (id: ProcessId, task: WorkItemId, approve: boolean, decision?: HumanReviewDecision) => void
   arriveProcess: (id: ProcessId, execution: WorkItemId) => void
   cancelProcess: (id: ProcessId) => void
 }
@@ -41,6 +48,9 @@ const unwrap = <T>(result: RemoteResult<T>): T => {
   if (!result.ok) throw new Error(result.error.message)
   return result.value
 }
+
+type Slice = WorkbenchChangeScope | 'health' | 'detail'
+const fullRefresh: readonly Slice[] = ['catalog', 'actions', 'subPlugins', 'health', 'runs', 'detail']
 
 /** Keeps accepted engine data in one store and drains reads before disposal. */
 export class EngineController {
@@ -51,8 +61,16 @@ export class EngineController {
   private test: Promise<RemoteResult<TestWorkflowNodeResult>> | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private selected: ProcessId | undefined
+  private readonly queued = new Set<Slice>()
+  private readonly observation: RemoteWatch | undefined
+  private streaming = false
 
-  constructor(private readonly api: Context['remote']['businessWorkflows']) {}
+  constructor(private readonly api: Context['remote']['businessWorkflows'], watch?: WatchFactory<WorkbenchChangeFrame>) {
+    this.observation = watch?.(frame => this.changed(frame), () => {
+      this.streaming = false
+      this.armFallback()
+    })
+  }
   private isClosed(): boolean { return this.closed }
 
   /** Create the private injection face. @returns callbacks and the renderer-owned hook source. */
@@ -64,53 +82,97 @@ export class EngineController {
       configureSubPlugin: (request) => { void this.editCatalog(() => this.api.configureSubPlugin(request)) },
       refreshEngine: () => { void this.load() },
       testNode: request => this.runTest(request),
+      listTriggers: async () => unwrap(await this.api.triggers()),
+      saveTrigger: async request => unwrap(await this.api.saveTrigger(request)),
+      deleteTrigger: async (id, revision) => { unwrap(await this.api.deleteTrigger(id, revision)) },
+      runTriggerNow: async id => unwrap(await this.api.runTriggerNow(id)),
       startPublishedProcess: (request) => { this.perform(() => this.api.startPublished(request)) },
       startProcess: (request) => { this.perform(() => this.api.start(request)) },
-      openProcess: (id) => { this.selected = id; void this.load() },
+      openProcess: (id) => { this.selected = id; void this.refresh(['detail']) },
       retryProcess: (id, receipt, options) => { this.perform(() => this.api.retryStep(id, receipt, options)) },
-      reviewProcess: (id, task, approve) => { this.perform(() => this.api.review(id, task, approve)) },
+      reviewProcess: (id, task, approve, decision) => { this.perform(() => this.api.review(id, task, approve, decision)) },
       arriveProcess: (id, execution) => { this.perform(() => this.api.arrive(id, execution)) },
       cancelProcess: (id) => { this.perform(() => this.api.cancel(id)) },
     }
   }
 
-  /** Refresh accepted state; concurrent refreshes share one read. */
-  load(): Promise<void> {
+  /** Refresh accepted state on an explicit request or during disconnection. */
+  load(): Promise<void> { return this.refresh(fullRefresh) }
+
+  private changed(frame: WorkbenchChangeFrame): Promise<void> {
+    this.streaming = true
+    clearTimeout(this.timer)
+    if (frame.scopes.includes('triggers')) this.store.update((state) => { state.triggerRevision = (state.triggerRevision ?? 0) + 1 })
+    const slices: Slice[] = [...frame.scopes]
+    if (frame.seq === 1) slices.push('health')
+    if (frame.scopes.includes('runs') && (frame.runIds === '*' || !this.selected || frame.runIds.includes(this.selected))) slices.push('detail')
+    return this.refresh(slices)
+  }
+
+  private armFallback(): void {
+    clearTimeout(this.timer)
+    const { health, runs } = this.store.getSnapshot()
+    if (this.isClosed()) return
+    const streamingNative = this.streaming && health?.engine === 'typescript'
+    const legacyActive = runs.some(run => run.status === 'running' && !run.id.startsWith('ts-'))
+    if (streamingNative && !legacyActive) return
+    this.timer = setTimeout(() => { void (streamingNative ? this.refresh(['runs', 'detail']) : this.load()) },
+      health?.refreshIntervalMs ?? 1000)
+  }
+
+  private refresh(slices: readonly Slice[]): Promise<void> {
     if (this.isClosed()) return Promise.resolve()
+    for (const slice of slices) this.queued.add(slice)
     if (this.pending) return this.pending
     clearTimeout(this.timer)
-    this.pending = this.read().catch((error: unknown) => {
-      if (!this.isClosed()) this.store.update((state) => { state.error = error instanceof Error ? error.message : 'ENGINE_REQUEST_FAILED' })
-    }).finally(() => {
+    this.pending = this.drain().finally(() => {
       this.pending = undefined
-      const interval = this.store.getSnapshot().health?.refreshIntervalMs
-      if (!this.isClosed() && interval) this.timer = setTimeout(() => { void this.load() }, interval)
+      if (this.queued.size) void this.refresh([])
+      else this.armFallback()
     })
     return this.pending
   }
 
-  private async read(): Promise<void> {
-    const [templates, actions, subPlugins] = await Promise.all([this.api.templates(), this.api.actions(), this.api.subPlugins()])
-    if (!this.isClosed()) this.store.update((state) => {
-      state.templates = unwrap(templates)
-      state.subPlugins = unwrap(subPlugins)
-      state.actions = unwrap(actions).map(({ inputSchemaJson, outputSchemaJson, ...action }) => ({
+  private async drain(): Promise<void> {
+    while (!this.isClosed() && this.queued.size) {
+      const scopes = new Set(this.queued)
+      this.queued.clear()
+      try {
+        await this.read(scopes)
+      } catch (error) {
+        if (!this.isClosed()) this.store.update((state) => { state.error = error instanceof Error ? error.message : 'ENGINE_REQUEST_FAILED' })
+      }
+    }
+  }
+
+  private async read(scopes: ReadonlySet<Slice>): Promise<void> {
+    const [templates, actions, subPlugins, health] = await Promise.all([
+      scopes.has('catalog') ? this.api.templates().then(unwrap) : undefined,
+      scopes.has('actions') ? this.api.actions().then(unwrap) : undefined,
+      scopes.has('subPlugins') ? this.api.subPlugins().then(unwrap) : undefined,
+      scopes.has('health') ? this.api.health().then(unwrap) : undefined,
+    ])
+    if (this.isClosed()) return
+    if (templates || actions || subPlugins || health) this.store.update((state) => {
+      if (templates) state.templates = templates
+      if (subPlugins) state.subPlugins = subPlugins
+      if (actions) state.actions = actions.map(({ inputSchemaJson, outputSchemaJson, ...action }) => ({
         ...action, inputSchema: JSON.parse(inputSchemaJson) as Record<string, unknown>,
         outputSchema: JSON.parse(outputSchemaJson) as Record<string, unknown>,
       }))
+      if (health) state.health = health
     })
-    const health = unwrap(await this.api.health())
-    if (this.isClosed()) return
-    this.store.update((state) => { state.health = health })
-    if (!health.connected) return
-    const runs = unwrap(await this.api.list())
-    if (this.isClosed()) return
-    this.selected ??= runs[0]?.id
+    if (!this.store.getSnapshot().health?.connected) return
+    if (scopes.has('runs')) {
+      const runs = unwrap(await this.api.list())
+      if (this.isClosed()) return
+      this.selected ??= runs[0]?.id
+      this.store.update((state) => { state.runs = runs; state.error = '' })
+    }
+    if (!scopes.has('detail')) return
     const selected = this.selected
     const detail = selected === undefined ? null : unwrap(await this.api.detail(selected))
-    if (!this.isClosed() && this.selected === selected) this.store.update((state) => {
-      state.runs = runs; state.detail = detail; state.error = ''
-    })
+    if (!this.isClosed() && this.selected === selected) this.store.update((state) => { state.detail = detail; state.error = '' })
   }
 
   private async runTest(request: TestWorkflowNodeRequest): Promise<TestWorkflowNodeResult> {
@@ -168,6 +230,8 @@ export class EngineController {
   async dispose(): Promise<void> {
     this.closed = true
     clearTimeout(this.timer)
+    this.queued.clear()
+    await this.observation?.dispose()
     await this.pending
     await Promise.allSettled([this.mutation, this.test])
   }

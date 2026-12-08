@@ -1,0 +1,14 @@
+# Apply after ztt to connect an existing Flowable engine and use it for new runs.
+- id: business-workflow-workbench
+  disabled: false
+  config:
+    engine: flowable
+    baseUrl: http://127.0.0.1:8082/flowable-rest/
+    username: dh-workflow
+    passwordEnv: DH_FLOWABLE_PASSWORD
+    tenantId: dh-business
+    requestTimeoutMs: 15000
+    pollIntervalMs: 1000
+    analysisTimeoutMs: 180000
+    lockDurationMs: 300000
+    maxTemplates: 32

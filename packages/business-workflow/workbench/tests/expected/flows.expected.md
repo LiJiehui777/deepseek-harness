@@ -30,7 +30,7 @@
   - button "编辑流程"
 - article:
   - text: 草稿
-  - heading "Flowable 接入验证" [level=2]
+  - heading "引擎接入验证" [level=2]
   - paragraph: 真实引擎验证：数据传递、人工审核、等待回执、条件分支。
   - text: 7 个节点
   - button "编辑流程"

@@ -166,6 +166,7 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
         await mkdir(progressScreenshots, { recursive: true })
         await reviews.screenshot({ path: join(progressScreenshots, 'DH_执行中_浅色.png') })
       }
+      await expect.poll(() => model.calls).toBe(1)
       await reviews.getByRole('button', { name: '查看进度', exact: true }).click()
       const progressDialog = page.getByRole('dialog', { name: '执行详情', exact: true })
       await progressDialog.getByText('DH 整理待办和建议', { exact: true }).waitFor()
@@ -302,6 +303,8 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
       const inboxOutage = vi.spyOn(scaffold.ctx.businessWorkflows, 'conversationReviews')
         .mockResolvedValue({ refreshIntervalMs: 60_000, following: [], items: [], total: 0, error: 'FLOWABLE_UNAVAILABLE' })
       try {
+        await reviews.getByRole('button', { name: '更多操作', exact: true }).first().click()
+        await page.getByRole('menuitem', { name: '刷新状态', exact: true }).click()
         await reviews.getByRole('alert').filter({ hasText: '暂时无法读取待审核状态，请刷新重试。' }).waitFor()
       } finally { inboxOutage.mockRestore() }
       await reviews.getByRole('button', { name: '刷新状态', exact: true }).click()
@@ -315,7 +318,7 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
       try {
         await approve.click()
         await reviewDialog.getByRole('alert').filter({ hasText: '暂时无法确认审核是否提交成功，请先刷新状态。' }).waitFor()
-        expect(failedSubmit).toHaveBeenCalledExactlyOnceWith(owner.id, id, reviewedTask, true)
+        expect(failedSubmit).toHaveBeenCalledExactlyOnceWith(owner.id, id, reviewedTask, true, undefined)
         expect((await scaffold.ctx.businessWorkflows.detail(id)).items.map(item => item.id)).toEqual([reviewedTask])
       } finally { failedSubmit.mockRestore() }
       await reviewDialog.getByRole('button', { name: '刷新状态', exact: true }).click()

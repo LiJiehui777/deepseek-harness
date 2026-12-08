@@ -3,11 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /dh-enhanced:
-  en: ae28c3863a36e15d
-  zh: f4955b9518248c2f
+  en: 2ac2f11b683bdd2d
+  zh: 58bb92bfad2dd79f
 /dh-enhanced/requirements:
-  en: 4653edec32f4f491
-  zh: 20dc51e43d8d4410
+  en: 3907f40a489babf5
+  zh: a89d60d94503cc4b
 /dh-enhanced/quick-start:
   en: 791d1ca608444b84
   zh: a08c6aee20268fa5
@@ -18,26 +18,23 @@
   en: 860a54498f97838a
   zh: 890f32ef86e5b357
 /dh-enhanced/quick-start/3-initialize-the-enhanced-profile-once:
-  en: 52a7671ae6f5ec1e
-  zh: b89a490d38cc35bf
-/dh-enhanced/quick-start/4-prepare-and-start-flowable:
-  en: 81f87810d2da905c
-  zh: 2e0e90eade112141
-/dh-enhanced/quick-start/5-start-dh:
-  en: 7eedb46830088ec3
-  zh: 39d835f195146059
-/dh-enhanced/quick-start/6-configure-a-model-and-optional-connectors:
-  en: 48874821ee6ba389
-  zh: 2c602c3f483c7705
+  en: e74e30199d684cab
+  zh: d7893e5999c1c916
+/dh-enhanced/quick-start/4-start-dh:
+  en: 710e818013d64a45
+  zh: dfdbe3ac42b72d11
+/dh-enhanced/quick-start/5-configure-a-model-and-optional-connectors:
+  en: e5d1b93bd36f9c62
+  zh: 830b1dd1910a2173
 /dh-enhanced/verify-a-workflow:
-  en: 11ff612e539edbe0
-  zh: 681f7acb75f4ba59
+  en: 5c82bf68538b1a95
+  zh: b903ff6659fefe94
 /dh-enhanced/daily-use-and-data:
-  en: 0c210a5138f1fe3d
-  zh: 31f5d6c084d73a89
+  en: 569e1ea21496d0c7
+  zh: 28a44b424c8b7424
 /dh-enhanced/troubleshooting:
-  en: a331caf216016606
-  zh: 3c02e9101ad16fc4
+  en: 1600021bed3557d8
+  zh: c1f0ab40bd5ac539
 /dh-enhanced/development:
   en: 93429ae61458cfa1
   zh: f6701eeb562c5d3b

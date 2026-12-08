@@ -1,8 +1,12 @@
-/** Business workflow authoring UI, with clearly separated browser-only previews. */
+/** Author workflow drafts and inspect engine activity. */
+import { isNativeDefinitionId } from '@deepseek-ai/dsh-business-workflow-core/control-wire'
 import { stepErrorText } from './locales.ts'
 import { useRef, useState } from 'react'
 import clsx from 'clsx'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ProcessId } from '../shared/runtime.ts'
+import { TriggerPanel } from './TriggerPanel.tsx'
 import { Button, Input, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EngineFace } from './engine-controller.ts'
@@ -13,6 +17,7 @@ import { emptyDebugState, makeTrialRequest } from '../shared/debug-samples.ts'
 import { WorkflowCanvas, workflowNodeDragType } from './WorkflowCanvas.tsx'
 import { NODE_KINDS, draftNode, parseDraft, serializeDraft, validActionParams, validNodeDataConfig } from '../shared/draft.ts'
 import type { createWorkbenchStore } from './store.ts'
+import { usesExtendedWorkflow } from '../shared/draft-controls.ts'
 import type { NodeKind, PreviewRun } from '../shared/types.ts'
 import css from './Workbench.module.css'
 
@@ -69,6 +74,8 @@ export function WorkbenchPage(props: Props) {
   const state = useStore(value => value)
   const engine = props.useEngine(value => value)
   const native = engine.health?.engine === 'typescript'
+  const views = (['flows', 'editor', 'instances', 'inbox', 'triggers', 'runs', 'tasks'] as const)
+    .filter(view => native || view !== 'triggers')
   const [conditionPasses, setConditionPasses] = useState(true)
   const [inputJson, setInputJson] = useState('{}')
   const input = useRef<HTMLInputElement>(null)
@@ -80,9 +87,9 @@ export function WorkbenchPage(props: Props) {
   const savedCurrent = saved?.revision === state.revision && saved.draftJson === draftJson
   const node = draftNode(draft, state.selectedNode)
   const debug = (Object.hasOwn(state.debug, draft.id) ? state.debug[draft.id] : undefined) ?? emptyDebugState
-  const activeStep = engine.detail?.items[0]?.nodeId
-  const activeNodeId = activeStep && (engine.detail?.workflowId ? engine.detail.workflowId === draft.id
-    : draft.nodes.some(node => node.id === activeStep)) ? activeStep : null
+  const current = engine.detail
+  const activeNodeIds = new Set(current && (!current.workflowId || current.workflowId === draft.id)
+    ? current.items.map(item => item.nodeId) : [])
   const trial = async (): Promise<void> => {
     const testedAt = new Date().toISOString()
     try {
@@ -116,7 +123,7 @@ export function WorkbenchPage(props: Props) {
       <span>{t(native ? 'nativeScope' : 'scope')}</span>
     </div>
     <nav className={css.tabs} aria-label={t('panel')}>
-      {(['flows', 'editor', 'instances', 'inbox', 'runs', 'tasks'] as const).map(view => <Button key={view} variant={state.view === view ? 'primary' : 'ghost'}
+      {views.map(view => <Button key={view} variant={state.view === view ? 'primary' : 'ghost'}
         aria-current={state.view === view ? 'page' : undefined} onClick={() => { actions.view(view) }}>{t(view)}{view === 'tasks' && tasks.length ? ` (${tasks.length})` : ''}</Button>)}
     </nav>
     {state.notice && <p role="status" className={css.feedback}>{t(state.notice)}</p>}
@@ -141,6 +148,17 @@ export function WorkbenchPage(props: Props) {
       <div className={css.sectionHeader}><WorkflowIcon size={24} /><Tag>{t('draft')}</Tag></div><h2>{item.name}</h2><p>{item.description}</p>
       <div className={css.sectionHeader}><span>{t('nodes', { count: item.nodes.length })}</span><Button variant="outline" onClick={() => { actions.open(item.id) }}>{t('edit')}</Button></div>
     </article>)}</div>}
+    {state.view === 'triggers' && native && <TriggerPanel
+      workflows={engine.templates.flatMap((item) => {
+        const definition = item.published
+        if (!definition || !isNativeDefinitionId(definition.definitionId)
+          || !engine.subPlugins.some(view => view.workflowId === item.id && view.enabled)) return []
+        return [{ id: item.id, name: parseDraft(definition.draftJson).name }]
+      })}
+      webhooksEnabled={engine.health?.webhooksEnabled === true} revision={engine.triggerRevision} t={t}
+      listTriggers={props.listTriggers} saveTrigger={props.saveTrigger}
+      deleteTrigger={props.deleteTrigger} runTriggerNow={props.runTriggerNow}
+      openRun={(id) => { props.openProcess(brandString<ProcessId>(id)); actions.view('instances') }} />}
     {state.view === 'editor' && <>
       <div className={css.editorHeader}>
         <label className={css.field}><span>{t('flowName')}</span><Input value={draft.name} onChange={(event) => { actions.editDraft({ name: event.target.value, description: draft.description }) }} /></label>
@@ -181,7 +199,8 @@ export function WorkbenchPage(props: Props) {
       </li>)}</ul>}</div>}
       <div className={css.editor}>
         <aside className={css.palette}><h3>{t('library')}</h3><p>{t('addHint')}</p>
-          {NODE_KINDS.filter(kind => kind !== 'start' && kind !== 'end').map(kind => <Button key={kind} variant="outline"
+          {NODE_KINDS.filter(kind => kind !== 'start' && kind !== 'end'
+            && (native || !['foreach', 'parallel', 'join'].includes(kind))).map(kind => <Button key={kind} variant="outline"
             disabled={draft.nodes.length >= 64} draggable={draft.nodes.length < 64}
             onDragStart={(event) => {
               event.dataTransfer.setData(workflowNodeDragType, kind)
@@ -191,7 +210,7 @@ export function WorkbenchPage(props: Props) {
           </Button>)}
         </aside>
         <WorkflowCanvas key={draft.id} draft={draft} selected={node.id} choose={actions.selectNode} t={t} actions={engine.actions}
-          pins={debug.pinnedOutputs} activeNodeId={activeNodeId}
+          pins={debug.pinnedOutputs} activeNodeIds={activeNodeIds}
           move={actions.moveNodes} connect={actions.connectNodes} add={actions.add} />
         <NodeInspector key={draft.id + ':' + node.id} className={css.properties} node={node} draft={draft} actionCatalog={engine.actions}
           debugControls={{ debug, testingNodeId: engine.testingNodeId, test: trial,
@@ -218,12 +237,12 @@ export function WorkbenchPage(props: Props) {
             actions.view('instances')
           }}>{t(native ? 'nativeStart' : 'engineStart')}</Button>
         </div>
-        <div className={css.previewBar}>
+        {draft.nodes.some(usesExtendedWorkflow) ? <p className={css.hint}>{t('advancedEnginePreview')}</p> : <div className={css.previewBar}>
           <select aria-label={t('condition')} value={String(conditionPasses)} onChange={(event) => { setConditionPasses(event.target.value === 'true') }}>
             <option value="true">{t('passes')}</option><option value="false">{t('fails')}</option>
           </select>
           <Button variant="primary" onClick={() => { actions.preview(conditionPasses) }}>{t('preview')}</Button>
-        </div>
+        </div>}
       </details>
     </>}
     {(state.view === 'instances' || state.view === 'inbox') && <EnginePanel {...props} state={engine} inbox={state.view === 'inbox'} />}

@@ -13,14 +13,14 @@ export async function workflowOverlay(dir: string, tenant: string, engine: Engin
   const examples = join(REPO_ROOT, 'apps/cli/config/examples')
   const base = join(examples, 'ztt/cordis.yml')
   const path = join(dir, 'cordis.yml')
-  const template = await readFile(engine === 'typescript' ? join(examples, 'ztt-typescript/cordis.yml') : base, 'utf8')
+  const template = await readFile(engine === 'typescript' ? base : join(examples, 'ztt-flowable-legacy/cordis.yml'), 'utf8')
   const config = template.replace('tenantId: dh-business', `tenantId: ${tenant}`)
   const isolated = engine === 'typescript'
     ? config.replace(/^    (baseUrl|username|passwordEnv):.*\n/gmu, '')
     : config.replace('passwordEnv: DH_FLOWABLE_PASSWORD', 'passwordEnv: DSH_FLOWABLE_TEST_PASSWORD')
       .replace('baseUrl: http://127.0.0.1:8082/flowable-rest/', `baseUrl: ${baseUrl}`)
   await writeFile(path, isolated + `\n- id: agent-default-model\n  config:\n    provider: ${provider}\n    model: fixture\n`)
-  return engine === 'typescript' ? [base, path] : [path]
+  return engine === 'typescript' ? [path] : [base, path]
 }
 
 export async function clearWorkflowTenant(tenant: string, engine: Engine): Promise<void> {

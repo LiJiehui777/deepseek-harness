@@ -1,8 +1,8 @@
 /** Free placement and connection editing for a single workflow draft. */
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import clsx from 'clsx'
-import { Background, Handle, MarkerType, Position, ReactFlow } from '@xyflow/react'
+import { Background, Handle, MarkerType, Position, ReactFlow, useUpdateNodeInternals } from '@xyflow/react'
 import type { Edge, Node, NodeProps, NodeTypes, ReactFlowInstance, ReactFlowProps } from '@xyflow/react'
 import '@xyflow/react/base.css'
 import { Button, IconBranchOutlineRegular, IconLinkOutlineRegular, IconPlayOutlineRegular, IconSettingsOutlineRegular,
@@ -10,8 +10,8 @@ import { Button, IconBranchOutlineRegular, IconLinkOutlineRegular, IconPlayOutli
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflow-core'
 import { NODE_KINDS } from '../shared/draft.ts'
-import { automaticLayout, canConnectWorkflow, canvasNodeHeight, canvasNodeWidth, workflowPositions } from '../shared/layout.ts'
-import type { WorkflowOutlet } from '../shared/layout.ts'
+import { automaticLayout, canConnectWorkflow, canvasNodeWidth, workflowNodeHeight, workflowPositions } from '../shared/layout.ts'
+import { outletsOf, type WorkflowOutlet } from '../shared/draft-controls.ts'
 import type { DraftNode, NodeKind, WorkflowDraft, WorkflowPosition } from '../shared/types.ts'
 import { actionLabel } from './locales.ts'
 import type { WorkbenchKey } from './locales.ts'
@@ -26,7 +26,7 @@ type FlowNode = Node<{
   pinned: boolean
   choose: (id: string) => void
 }, 'workflow'>
-type FlowEdge = Edge<{ outlet: WorkflowOutlet }>
+type FlowEdge = Edge<{ outlet: WorkflowOutlet | 'rework' }>
 type FlowProps = ReactFlowProps<FlowNode, FlowEdge>
 
 interface CanvasProps {
@@ -36,7 +36,7 @@ interface CanvasProps {
   t: Translator
   actions: readonly WorkflowActionDescriptor[]
   pins: Record<string, string>
-  activeNodeId: string | null
+  activeNodeIds: ReadonlySet<string>
   move: (points: Record<string, WorkflowPosition>) => void
   connect: (source: string, outlet: WorkflowOutlet, target: string) => void
   add: (kind: NodeKind, point: WorkflowPosition) => void
@@ -46,14 +46,30 @@ interface CanvasProps {
 export const workflowNodeDragType = 'application/x-dsh-workflow-node'
 
 const nodeIcons = { start: IconPlayOutlineRegular, action: IconSettingsOutlineRegular, agent: IconThinkOutlineRegular,
-  condition: IconBranchOutlineRegular, human: IconUserOutlineRegular, wait: IconLinkOutlineRegular, end: IconStopFillRegular }
+  condition: IconBranchOutlineRegular, human: IconUserOutlineRegular, wait: IconLinkOutlineRegular, end: IconStopFillRegular,
+  foreach: IconSettingsOutlineRegular, parallel: IconBranchOutlineRegular, join: IconLinkOutlineRegular }
 
 function WorkflowFlowNode({ data, selected }: NodeProps<FlowNode>) {
   const { draftNode: node, t, action, active, pinned, choose } = data
   const Glyph = nodeIcons[node.kind]
+  const dynamic = !!node.cases?.length || node.kind === 'parallel'
+  const ports = outletsOf(node)
+  const portSignature = JSON.stringify([node.rejectAction, ports.map(port => port.outlet)])
+  const lastPortSignature = useRef(portSignature)
+  const updatePorts = useUpdateNodeInternals()
+  useEffect(() => {
+    if (lastPortSignature.current === portSignature) return
+    lastPortSignature.current = portSignature
+    updatePorts(node.id)
+  }, [node.id, portSignature, updatePorts])
   const subtitle = node.kind === 'action' ? actionLabel(t, node.action, action) : node.kind === 'human' ? node.role : ''
-  return <div className={clsx(css.node, selected && css.selected, active && css.active)} data-workflow-node={node.id} data-active={active}>
+  return <div className={clsx(css.node, selected && css.selected, active && css.active)}
+    data-workflow-node={node.id} data-active={active} data-dynamic-ports={dynamic}>
     {node.kind !== 'start' && <Handle className={css.handle} type="target" position={Position.Left} id="input" />}
+    {node.kind !== 'start' && <Handle type="target" position={Position.Bottom} id="return"
+      isConnectable={false} className={css.returnHandle} />}
+    {node.kind === 'human' && node.rejectAction === 'rework' && <Handle type="source" position={Position.Bottom}
+      id="rework" isConnectable={false} className={css.returnHandle} />}
     <button type="button" className={css.card} aria-pressed={selected} onClick={() => { choose(node.id) }}>
       <span className={css.meta}><Glyph />{t(node.kind === 'action' ? 'kind.action' : node.kind)}
         {action?.sideEffect === 'write' && <span className={css.write}>{t('actionWrite')}</span>}
@@ -63,9 +79,13 @@ function WorkflowFlowNode({ data, selected }: NodeProps<FlowNode>) {
         {pinned && <span className={css.pin} data-pinned-node={node.id}>{t('pinBadge')}</span>}
       </span>
     </button>
-    {node.kind !== 'end' && <Handle className={clsx(css.handle, node.kind === 'condition' && css.yes)} type="source"
+    {dynamic && ports.map(({ outlet, label }, index) => <div key={outlet}>
+      <Handle className={css.handle} type="source" position={Position.Right} id={outlet} style={{ top: 100 + index * 24 }} />
+      <span className={css.casePort} style={{ top: 90 + index * 24 }} title={label}>{label ?? t('inspectorOtherwise')}</span>
+    </div>)}
+    {!dynamic && node.kind !== 'end' && <Handle className={clsx(css.handle, node.kind === 'condition' && css.yes)} type="source"
       position={Position.Right} id="next" />}
-    {node.kind === 'condition' && <>
+    {!dynamic && node.kind === 'condition' && <>
       <Handle className={clsx(css.handle, css.no)} type="source" position={Position.Right} id="otherwise" />
       <span className={clsx(css.outletLabel, css.yes)}>{t('branchYes')}</span>
       <span className={clsx(css.outletLabel, css.no)}>{t('branchNo')}</span>
@@ -79,27 +99,38 @@ const edgeFocus = 'var(--dsw-alias-state-business-primary)'
 const minimumZoom = 0.02
 
 function toOutlet(handle: string | null | undefined): WorkflowOutlet {
-  return handle === 'otherwise' ? 'otherwise' : 'next'
+  if (handle === 'otherwise' || handle?.startsWith('case:') || handle?.startsWith('branch:')) return handle as WorkflowOutlet
+  return 'next'
 }
 
 function floatEdges(draft: WorkflowDraft, selectedEdge: string | null, t: Translator): FlowEdge[] {
   const names = new Map(draft.nodes.map(node => [node.id, node.name]))
   return draft.nodes.flatMap((node) => {
     if (node.kind === 'end') return []
-    const outlets: WorkflowOutlet[] = node.kind === 'condition' ? ['next', 'otherwise'] : ['next']
-    return outlets.flatMap((outlet) => {
-      const target = node[outlet], name = names.get(target)
+    const edges: FlowEdge[] = outletsOf(node).flatMap(({ outlet, target, label: caption }) => {
+      const name = names.get(target)
       if (name === undefined) return []
       const id = JSON.stringify([node.id, outlet])
       const selected = selectedEdge === id
       const color = selected ? edgeFocus : edgeStroke
-      const label = node.kind === 'condition' ? t(outlet === 'next' ? 'branchYes' : 'branchNo') : undefined
+      const label = caption ?? (node.kind === 'condition' ? t(outlet === 'next' ? 'branchYes' : node.cases?.length ? 'inspectorOtherwise' : 'branchNo') : undefined)
       return [{ id, source: node.id, target, sourceHandle: outlet, targetHandle: 'input', data: { outlet }, selected,
         type: 'smoothstep', reconnectable: false,
         ariaLabel: t('canvasLink', { from: node.name, to: name, branch: label ?? '' }),
         style: { stroke: color, strokeWidth: selected ? 2.5 : 1.5, ...(outlet === 'otherwise' && { strokeDasharray: '5 4' }) },
         markerEnd: { type: MarkerType.ArrowClosed, color } }]
     })
+    const target = node.rejectTargetNodeId
+    if (node.kind === 'human' && node.rejectAction === 'rework' && target && names.has(target)) {
+      edges.push({ id: node.id + '/rework', source: node.id, target, sourceHandle: 'rework', targetHandle: 'return', type: 'smoothstep',
+        ariaLabel: t('reworkRoute'), label: t('reworkRoute'), selectable: false, deletable: false, reconnectable: false,
+        labelStyle: { fill: 'var(--dsw-alias-label-secondary)', fontSize: 12 },
+        labelBgStyle: { fill: 'var(--dsw-alias-bg-base)', stroke: 'var(--dsw-alias-border-l3)' },
+        labelBgPadding: [5, 3], labelBgBorderRadius: 4,
+        style: { stroke: edgeFocus, strokeDasharray: '6 5' }, data: { outlet: 'rework' },
+        markerEnd: { type: MarkerType.ArrowClosed, color: edgeFocus } })
+    }
+    return edges
   })
 }
 
@@ -108,7 +139,7 @@ function floatEdges(draft: WorkflowDraft, selectedEdge: string | null, t: Transl
  * @param props - current draft, editor callbacks, and trial or run indicators.
  * @returns the canvas and viewport controls.
  */
-export function WorkflowCanvas({ draft, selected, choose, t, actions, pins, activeNodeId, move, connect, add }: CanvasProps) {
+export function WorkflowCanvas({ draft, selected, choose, t, actions, pins, activeNodeIds, move, connect, add }: CanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const [flow, setFlow] = useState<ReactFlowInstance<FlowNode, FlowEdge>>()
   const [dragged, setDragged] = useState<Record<string, WorkflowPosition>>({})
@@ -117,10 +148,10 @@ export function WorkflowCanvas({ draft, selected, choose, t, actions, pins, acti
   const positions = useMemo(() => workflowPositions(draft), [draft])
   const nodes = useMemo((): FlowNode[] => draft.nodes.map(node => ({
     id: node.id, type: 'workflow', position: (Object.hasOwn(dragged, node.id) ? dragged[node.id] : positions[node.id]) ?? { x: 0, y: 0 },
-    width: canvasNodeWidth, height: canvasNodeHeight, draggable: true, deletable: false, selected: selected === node.id,
-    data: { draftNode: node, t, action: actions.find(action => action.id === node.action), active: activeNodeId === node.id,
+    width: canvasNodeWidth, height: workflowNodeHeight(node), zIndex: 1, draggable: true, deletable: false, selected: selected === node.id,
+    data: { draftNode: node, t, action: actions.find(action => action.id === node.action), active: activeNodeIds.has(node.id),
       pinned: Object.hasOwn(pins, node.id), choose },
-  })), [draft.nodes, dragged, positions, selected, t, actions, activeNodeId, pins, choose])
+  })), [draft.nodes, dragged, positions, selected, t, actions, activeNodeIds, pins, choose])
   const edges = useMemo(() => floatEdges(draft, selectedEdge, t), [draft, selectedEdge, t])
   const updatePositions: NonNullable<FlowProps['onNodesChange']> = (changes) => {
     const moving = changes.toArray().flatMap(change => change.type === 'position' && change.position
@@ -161,7 +192,8 @@ export function WorkflowCanvas({ draft, selected, choose, t, actions, pins, acti
       event.dataTransfer.dropEffect = 'copy'
     }} onDrop={receiveNode}>
       <ReactFlow<FlowNode, FlowEdge> nodes={nodes} edges={edges} nodeTypes={nodeTypes} onInit={initialize}
-        minZoom={minimumZoom} maxZoom={2} nodesFocusable={false} nodesConnectable selectionOnDrag={false} zoomOnScroll={false}
+        minZoom={minimumZoom} maxZoom={2} nodesFocusable={false} elevateEdgesOnSelect={false}
+        nodesConnectable selectionOnDrag={false} zoomOnScroll={false}
         deleteKeyCode={['Delete', 'Backspace']} onNodesChange={updatePositions}
         onNodeDragStop={(_event, node) => { move({ ...dragged, [node.id]: node.position }); setDragged({}) }}
         onEdgesChange={(changes) => {
@@ -169,7 +201,7 @@ export function WorkflowCanvas({ draft, selected, choose, t, actions, pins, acti
           if (selection.length) setSelectedEdge(selection.find(change => change.selected)?.id ?? null)
         }} onEdgeClick={(_event, edge) => { setSelectedEdge(edge.id) }} onPaneClick={() => { setSelectedEdge(null) }}
         onEdgesDelete={(removed) => {
-          for (const edge of removed) connect(edge.source, toOutlet(edge.sourceHandle), '')
+          for (const edge of removed) if (edge.data?.outlet !== 'rework') connect(edge.source, toOutlet(edge.sourceHandle), '')
           setSelectedEdge(null)
         }}
         isValidConnection={edge => canConnectWorkflow(draft, edge.source, toOutlet(edge.sourceHandle), edge.target)}

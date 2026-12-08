@@ -1,5 +1,5 @@
 /** Local, isolated evaluation of one draft node using operator-supplied samples. */
-import { evaluateMapping, matchesWorkflowCondition, resolveNodeInput, subworkflowActionPrefix } from '@deepseek-ai/dsh-business-workflow-core'
+import { evaluateCondition, evaluateMapping, foreachBody, foreachInput, foreachItems, matchesWorkflowCondition, resolveNodeInput, subworkflowActionPrefix } from '@deepseek-ai/dsh-business-workflow-core'
 import type { ExecutableWorkflowNode, WorkflowSideEffect, WorkflowValues } from '@deepseek-ai/dsh-business-workflow-core'
 import { assertWorkflowDataFields } from '../shared/action-params.ts'
 import { parseDraft } from '../shared/draft.ts'
@@ -49,23 +49,40 @@ function encode(value: unknown): string {
 export async function testWorkflowNode(request: TestWorkflowNodeRequest, options: TestOptions): Promise<TestWorkflowNodeResult> {
   const { signal } = options
   signal.throwIfAborted()
-  const { node, upstream } = compileTrialNode(parseDraft(request.draftJson, request.nodeId), request.nodeId)
-  if (node.kind === 'start' || node.kind === 'human' || node.kind === 'wait') throw new Error('WORKFLOW_NODE_TEST_UNSUPPORTED')
+  const { node, upstream, extended } = compileTrialNode(parseDraft(request.draftJson, request.nodeId), request.nodeId)
+  if (node.kind === 'start' || node.kind === 'human' || node.kind === 'wait' || node.kind === 'parallel' || node.kind === 'join') throw new Error('WORKFLOW_NODE_TEST_UNSUPPORTED')
   const values = samples(request.sampleJson ?? '{}', upstream)
   if (node.kind === 'end') {
     if (node.outputMappingJson === undefined) throw new Error('WORKFLOW_NODE_TEST_UNSUPPORTED')
-    return { nodeId: node.id, inputJson: 'null', outputJson: encode({ result: evaluateMapping(node.outputMappingJson, values) }) }
+    return { nodeId: node.id, inputJson: 'null', outputJson: encode({ result: evaluateMapping(node.outputMappingJson, values, extended ? ['feedback'] : []) }) }
   }
-  if (node.kind === 'action') {
-    if (node.action.startsWith(subworkflowActionPrefix)) throw new Error('WORKFLOW_NODE_TEST_UNSUPPORTED')
-    const effect = options.actionEffect(node.action)
+  const checkRead = (action: string): void => {
+    if (action.startsWith(subworkflowActionPrefix)) throw new Error('WORKFLOW_NODE_TEST_UNSUPPORTED')
+    const effect = options.actionEffect(action)
     if (effect === undefined) throw new Error('CONNECTOR_NOT_CONFIGURED')
     if (effect !== 'read') throw new Error('WORKFLOW_NODE_TEST_WRITE_FORBIDDEN')
   }
+  if (node.kind === 'foreach') {
+    const body = foreachBody(node)
+    if (body.kind === 'action') checkRead(body.action)
+    const items = foreachItems(node, values)
+    const inputs = items.slice(0, 3).map((item, index) => foreachInput(node, values, item, index))
+    const results: unknown[] = []
+    for (const input of inputs) { signal.throwIfAborted(); results.push(await options.execute(body, input, signal)) }
+    signal.throwIfAborted()
+    return { nodeId: node.id, inputJson: encode(inputs), outputJson: encode({ result: results, failures: [], total: items.length,
+      succeeded: results.length, failed: 0, sampleSize: inputs.length }) }
+  }
+  if (node.kind === 'action') checkRead(node.action)
   const input = resolveNodeInput(node, values)
   const inputJson = encode(input)
   if (node.kind === 'condition') {
-    return { nodeId: node.id, inputJson, outputJson: encode({ result: matchesWorkflowCondition(node, input) }) }
+    if (extended) return { nodeId: node.id, inputJson, outputJson: encode(evaluateCondition(node, values).output) }
+    if (node.operator !== 'eq' && node.operator !== 'neq' && node.operator !== 'exists') throw new Error('WORKFLOW_CONDITION_INVALID')
+    if (node.expected === undefined || Array.isArray(node.expected)) throw new Error('WORKFLOW_CONDITION_INVALID')
+    return { nodeId: node.id, inputJson, outputJson: encode({ result: matchesWorkflowCondition({
+      ...node, operator: node.operator, expected: node.expected,
+    }, input) }) }
   }
   if (input === undefined) throw new Error('WORKFLOW_INPUT_NOT_AVAILABLE')
   const output = await options.execute(node, input, signal)

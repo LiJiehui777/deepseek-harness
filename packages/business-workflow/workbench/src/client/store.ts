@@ -10,6 +10,7 @@ import type { WorkflowTemplate } from '../shared/runtime.ts'
 import { emptyDebugState, readDebugSample } from '../shared/debug-samples.ts'
 import type { DraftDebugState, NodeTestRecord } from '../shared/debug-samples.ts'
 import type { WorkbenchKey } from './locales.ts'
+import { patchOutlet } from '../shared/draft-controls.ts'
 import type { DraftIssue, DraftNode, NodeKind, PreviewDecision, PreviewRun, View, WorkflowDraft, WorkflowInputField, WorkflowPosition } from '../shared/types.ts'
 
 interface State {
@@ -151,13 +152,31 @@ export function createWorkbenchStore(t: Translate<WorkbenchKey>): EngineStoreHan
       },
       editDraft: (d, patch: Pick<WorkflowDraft, 'name' | 'description'>) => { replace(d, { ...selected(d), ...patch }) },
       editNode: (d, patch: Partial<Omit<DraftNode, 'id' | 'kind'>>) => {
-        replace(d, { ...selected(d), nodes: selected(d).nodes.map(node => node.id === d.selectedNode ? { ...node, ...patch } : node) })
+        const draft = selected(d)
+        const selectedNode = draft.nodes.find(node => node.id === d.selectedNode)
+        const peer = selectedNode?.kind === 'parallel' ? patch.joinNodeId : selectedNode?.kind === 'join' ? patch.parallelNodeId : undefined
+        if (!selectedNode || peer === undefined) {
+          replace(d, { ...draft, nodes: draft.nodes.map(node => node.id === d.selectedNode ? { ...node, ...patch } : node) })
+          return
+        }
+        const reciprocal = selectedNode.kind === 'parallel' ? 'parallelNodeId' : 'joinNodeId'
+        const owned = selectedNode.kind === 'parallel' ? 'joinNodeId' : 'parallelNodeId'
+        const previous = selectedNode[owned]
+        const displaced = draft.nodes.find(node => node.id === peer)?.[reciprocal]
+        replace(d, { ...draft, nodes: draft.nodes.map((node) => {
+          if (node.id === selectedNode.id) return { ...node, ...patch }
+          if (node.id === peer) return { ...node, [reciprocal]: selectedNode.id }
+          if (node.id === previous) return { ...node, [reciprocal]: '' }
+          if (node.id === displaced) return { ...node, [owned]: '' }
+          return node
+        }) })
       },
       moveNodes: (d, points) => { replace(d, setWorkflowPositions(selected(d), points)) },
       connectNodes: (d, source, outlet, target) => {
         const value = selected(d)
         if (!canConnectWorkflow(value, source, outlet, target)) return
-        replace(d, { ...value, nodes: value.nodes.map(node => node.id === source ? { ...node, [outlet]: target } : node) })
+        const nodes = value.nodes.map(node => node.id === source ? { ...node, ...patchOutlet(node, outlet, target) } : node)
+        replace(d, { ...value, nodes })
       },
       add: (d, kind: NodeKind, point?: WorkflowPosition) => {
         const value = selected(d)
@@ -166,6 +185,10 @@ export function createWorkbenchStore(t: Translate<WorkbenchKey>): EngineStoreHan
         if (kind === 'agent') node.instruction = t('defaultAgent')
         if (kind === 'condition') node.instruction = t('defaultCondition')
         if (kind === 'human') node.role = t('reviewer')
+        if (kind === 'foreach') node.bodyKind = 'action'
+        if (kind === 'parallel') node.branches = [1, 2].map(index => ({
+          id: randomUUID().slice(0, 8), label: t('parallelBranchName', { count: index }), next: '',
+        }))
         const changed = point ? setWorkflowPositions({ ...value, nodes: [...value.nodes, node] }, { [node.id]: point })
           : insertNode(value, node, d.selectedNode)
         if (changed !== value) { replace(d, changed); d.selectedNode = node.id }

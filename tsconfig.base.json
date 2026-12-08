@@ -29,6 +29,7 @@
     // under its own tsconfig boundary.
     "paths": {
       "@deepseek-ai/dsh-business-workflow-core": ["./packages/business-workflow/core/src"],
+      "@deepseek-ai/dsh-business-workflow-core/control-wire": ["./packages/business-workflow/core/src/control-wire.ts"],
       "@deepseek-ai/dsh-business-workflow-runtime-sqlite": ["./packages/business-workflow/runtime-sqlite/src"],
       "@deepseek-ai/dsh-business-workflow-workbench": ["./packages/business-workflow/workbench/src/index.ts"],
       "@deepseek-ai/dsh-business-workflow-workbench/client": ["./packages/business-workflow/workbench/src/client/index.ts"],

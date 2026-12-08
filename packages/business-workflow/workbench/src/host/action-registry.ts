@@ -15,6 +15,7 @@ export interface WorkflowActionExecution {
   idempotencyKey?: string
   sideEffect?: WorkflowSideEffect
   fixedParams?: boolean
+  feedback?: { comment: string; count: number } | undefined
 }
 
 type Availability = Pick<WorkflowActionDescriptor, 'available' | 'unavailableReason'>
@@ -37,6 +38,13 @@ interface Registered {
 }
 
 declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * A workflow action entered or left the Host catalog.
+     * @mode emit
+     */
+    'workflow-actions/changed'(): void
+  }
   interface Context {
     /** The live Host action registry of the business workflow workbench. */
     workflowActions: WorkflowActionRegistry
@@ -77,9 +85,11 @@ export class WorkflowActionRegistry extends Service {
     const dispose = this.ctx.effect(() => {
       if (this.entries.has(id)) throw new WorkflowActionError('WORKFLOW_ACTION_ID_IN_USE')
       this.entries.set(id, entry)
+      this.ctx.emit('workflow-actions/changed')
       return () => {
         this.entries.delete(id)
         entry.lifetime.abort()
+        this.ctx.emit('workflow-actions/changed')
       }
     }, `workflow action: ${id}`)
     return () => { void dispose() }

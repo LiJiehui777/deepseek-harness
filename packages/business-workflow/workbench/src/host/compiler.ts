@@ -1,4 +1,5 @@
 /** Compile editor data into a closed BPMN subset; user text never becomes executable EL or scripts. */
+import { usesExtendedWorkflow } from '../shared/draft-controls.ts'
 import { createHash } from 'node:crypto'
 import { validateDraft } from '../shared/draft.ts'
 import type { WorkflowDraft } from '../shared/types.ts'
@@ -21,9 +22,11 @@ export const processKey = (draftJson: string): string => `dh_business_${createHa
  * @returns deployable BPMN XML without arbitrary executable content.
  */
 export function compileBpmn(draft: WorkflowDraft, key: string, tenant: string): string {
-  if (draft.nodes.some(node => node.bindingsJson?.trim() || node.outputSchemaJson?.trim() || node.outputMappingJson?.trim())) {
+  if (draft.nodes.some(node => node.bindingsJson?.trim() || node.outputSchemaJson?.trim() || node.outputMappingJson?.trim()
+    || node.callbackCredentialRef?.trim())) {
     throw new Error('WORKFLOW_ACTION_REQUIRES_TYPESCRIPT')
   }
+  if (draft.nodes.some(usesExtendedWorkflow)) throw new Error('WORKFLOW_FLOWABLE_UNSUPPORTED_CONTROL_FLOW')
   const issues = validateDraft(draft)
   if (issues.length) throw new Error(`INVALID_DRAFT: ${issues.map(item => item.code).join(', ')}`)
   for (const node of draft.nodes) {
@@ -43,6 +46,7 @@ export function compileBpmn(draft: WorkflowDraft, key: string, tenant: string): 
       case 'condition': return `<serviceTask id="${id}" name="${name}" flowable:type="external-worker" flowable:topic="dh.business.${escape(tenant)}.condition"/>`
         + `<exclusiveGateway id="${id}_gate" default="${id}_false"/>`
       case 'agent': return `<serviceTask id="${id}" name="${name}" flowable:type="external-worker" flowable:topic="dh.business.${escape(tenant)}.agent"/>`
+      case 'foreach': case 'parallel': case 'join': throw new Error('WORKFLOW_FLOWABLE_UNSUPPORTED_CONTROL_FLOW')
       case 'action': return `<serviceTask id="${id}" name="${name}" flowable:type="external-worker" flowable:topic="dh.business.${escape(tenant)}.${escape(node.action)}"/>`
     }
   })

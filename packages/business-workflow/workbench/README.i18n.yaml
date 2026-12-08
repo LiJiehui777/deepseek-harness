@@ -9,20 +9,26 @@
   en: 36cebfe3470f70fc
   zh: 0eec07efb1593267
 /deepseek-ai-dsh-business-workflow-workbench/summary:
-  en: 36a128422e7f3770
-  zh: 86791e8607d19147
+  en: aca92344ef40c14b
+  zh: 95b5b8433fa8959b
 /deepseek-ai-dsh-business-workflow-workbench/table-of-contents:
-  en: 63578f550ec00626
-  zh: 0145fbc3911f70e1
+  en: 4583d8ab2490ddcf
+  zh: 59c2af038c9dd990
 /deepseek-ai-dsh-business-workflow-workbench/use-this-package:
-  en: 46256cc49ccad189
-  zh: de9ca19d2a07309a
+  en: 56846473e3b01a56
+  zh: 056a0782d8d62009
+/deepseek-ai-dsh-business-workflow-workbench/automation-triggers:
+  en: b0eb1c8c82559f05
+  zh: 67357cf3a942feba
 /deepseek-ai-dsh-business-workflow-workbench/execution-semantics:
   en: cd337b6e454c2869
   zh: 20be74110bbdecea
 /deepseek-ai-dsh-business-workflow-workbench/data-configuration-and-single-node-tests:
-  en: e1f51d661d22a735
-  zh: ccf563bfd9ab5061
+  en: 4c3ee94ae271da62
+  zh: 87e9af27407fee1b
+/deepseek-ai-dsh-business-workflow-workbench/advanced-control-flow:
+  en: de7f9b82f35671ad
+  zh: b4aba207510abee2
 /deepseek-ai-dsh-business-workflow-workbench/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -63,8 +69,8 @@
   en: 457851b208ab9406
   zh: c379d8df1e249410
 /deepseek-ai-dsh-business-workflow-workbench/known-limitations-and-deferred-work:
-  en: ca7c59d4aa5714bd
-  zh: 7dd3692ae632d2a2
+  en: 66afed17a6a6740e
+  zh: 87774f30cfa3d098
 /deepseek-ai-dsh-business-workflow-workbench/known-limitations-and-deferred-work/dev-note:
   en: ef9d886ff44d6d4f
   zh: d3d6d1cc3f58a9e9

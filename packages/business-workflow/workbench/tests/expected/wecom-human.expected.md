@@ -21,6 +21,7 @@
 - heading "企业微信待办整理" [level=3]
 - text: 执行中
 - paragraph: 实例编号 · {{uuid}}
+- paragraph: 启动来源 · 对话
 - paragraph: 当前由登录此 DH 的本机操作人办理；节点角色为说明，尚未接入企业人员与角色校验。
 - paragraph: 发起对话 · session-{{uuid}}
 - strong: 确认待办处理建议

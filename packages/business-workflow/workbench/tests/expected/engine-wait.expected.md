@@ -15,12 +15,13 @@
 - paragraph: 状态来自 Flowable。刷新页面后可继续查看实例与办理待办。
 - button "刷新引擎状态"
 - complementary:
-  - button "Flowable 接入验证 执行中 {{uuid}}":
-    - strong: Flowable 接入验证
+  - button "引擎接入验证 执行中 {{uuid}}":
+    - strong: 引擎接入验证
     - text: 执行中 {{uuid}}
-- heading "Flowable 接入验证" [level=3]
+- heading "引擎接入验证" [level=3]
 - text: 执行中
 - paragraph: 实例编号 · {{uuid}}
+- paragraph: 启动来源 · 工作台
 - paragraph: 当前由登录此 DH 的本机操作人办理；节点角色为说明，尚未接入企业人员与角色校验。
 - strong: 等待数据回执
 - paragraph: 等待处理

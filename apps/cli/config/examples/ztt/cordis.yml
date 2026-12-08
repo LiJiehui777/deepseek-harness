@@ -3,12 +3,23 @@
   disabled: true
 - id: ui-brand-ztt
   disabled: false
+- insert:
+    - id: workflow-storage-sqlite
+      name: '@deepseek-ai/dsh-storage-sqlite'
+      config:
+        path: !!js dshHomePath('business-workflows.sqlite')
+- id: storage-domain
+  config:
+    backend: json
+    routes:
+      business_workflow_runtime: sqlite
+      business_workflow_triggers: sqlite
 - id: business-workflow-workbench
   disabled: false
   config:
-    baseUrl: http://127.0.0.1:8082/flowable-rest/
-    username: dh-workflow
-    passwordEnv: DH_FLOWABLE_PASSWORD
+    engine: typescript
+    enableHttpWebhooks: false
+    maxConcurrentSteps: 8
     tenantId: dh-business
     requestTimeoutMs: 15000
     pollIntervalMs: 1000

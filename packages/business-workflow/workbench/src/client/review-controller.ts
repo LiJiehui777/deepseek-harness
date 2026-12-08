@@ -4,7 +4,8 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { ConversationReviews, ConversationReviewTask, ConversationReviewDetail, ProcessDetail, ProcessId, RetryWorkflowStepOptions, WorkItemId } from '../shared/runtime.ts'
+import type { RemoteWatch, WatchFactory } from './remote-watch.ts'
+import type { ConversationReviews, ConversationReviewTask, ConversationReviewDetail, HumanReviewDecision, ProcessDetail, ProcessId, RetryWorkflowStepOptions, WorkItemId } from '../shared/runtime.ts'
 
 /** One conversation's pending reviews and selected, task-addressed detail. */
 export interface ReviewState {
@@ -14,9 +15,9 @@ export interface ReviewState {
   busy: boolean
   inboxError: string
   detailError: boolean
-  submitError: 'stale' | 'unconfirmed' | null
+  submitError: 'stale' | 'unconfirmed' | 'comment' | 'fields' | 'target' | null
   followError: boolean
-  decision: 'approved' | 'rejected' | null
+  decision: 'approved' | 'rejected' | 'reworked' | null
   progress: { id: ProcessId; detail: ProcessDetail | null; error: string } | null
 }
 /** Plain review controls and renderer-owned observation. */
@@ -25,7 +26,7 @@ export interface ReviewFace {
   refreshReviews: () => void
   openReview: (task: ConversationReviewTask) => void
   closeReview: () => void
-  decideReview: (approved: boolean) => void
+  decideReview: (approved: boolean, decision?: HumanReviewDecision) => void
   followProcess: (id: ProcessId) => void
   retryProgress: (id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions) => void
   openProgress: (id: ProcessId) => void
@@ -38,6 +39,9 @@ const unwrap = <T>(result: RemoteResult<T>): T => {
 
 const submitError = (error: unknown): NonNullable<ReviewState['submitError']> => {
   const message = error instanceof Error ? error.message : ''
+  if (message.includes('WORKFLOW_REVIEW_COMMENT_REQUIRED')) return 'comment'
+  if (message.includes('WORKFLOW_REVIEW_FIELDS_INVALID')) return 'fields'
+  if (message.includes('WORKFLOW_REWORK_TARGET_NOT_VISITED')) return 'target'
   return /CURRENT_HUMAN_TASK_REQUIRED|FLOWABLE_HTTP_(404|409)/.test(message) ? 'stale' : 'unconfirmed'
 }
 
@@ -50,9 +54,13 @@ export class ReviewController {
   private ready = false
   private readinessVersion = 0
   private closed = false
+  private streaming = false
+  private observation: RemoteWatch | undefined
+  private stopping = Promise.resolve()
 
   constructor(private readonly api: Context['remote']['businessWorkflows'], private readonly sessionId: SessionId,
-    private readonly onDecision: () => void, private readonly isSessionReady: () => boolean) {}
+    private readonly onDecision: () => void, private readonly isSessionReady: () => boolean,
+    private readonly watch?: WatchFactory<ConversationReviews>) {}
 
   private canRead(): boolean { return !this.closed && this.isSessionReady() }
 
@@ -63,7 +71,43 @@ export class ReviewController {
     this.ready = ready
     this.readinessVersion++
     clearTimeout(this.timer)
-    if (ready) void this.enqueue(() => this.read())
+    if (!ready) { this.stopWatching(); return }
+    if (this.watch) {
+      const version = this.readinessVersion
+      this.observation = this.watch(inbox => this.receive(inbox, version), () => {
+        if (!this.isCurrentRead(version)) return
+        this.streaming = false
+        this.armFallback()
+      })
+      this.armFallback()
+    } else void this.enqueue(() => this.read())
+  }
+
+  private stopWatching(): void {
+    const observation = this.observation
+    this.observation = undefined
+    this.streaming = false
+    if (observation) this.stopping = Promise.all([this.stopping, observation.dispose()]).then(() => {})
+  }
+
+  private receive(inbox: ConversationReviews, version: number): Promise<void> {
+    if (!this.isCurrentRead(version)) return Promise.resolve()
+    this.streaming = true
+    clearTimeout(this.timer)
+    return this.enqueue(async () => {
+      if (!this.isCurrentRead(version)) return
+      this.acceptInbox(inbox)
+      if (inbox.error) return
+      await this.readReview(version, false)
+      await this.readProgress(version)
+    })
+  }
+
+  private armFallback(): void {
+    clearTimeout(this.timer)
+    if (this.streaming || !this.canRead()) return
+    const interval = this.store.getSnapshot().inbox?.refreshIntervalMs ?? (this.watch ? 1000 : undefined)
+    if (interval) this.timer = setTimeout(() => { void this.load() }, interval)
   }
 
   /** Obtain callbacks and the standard slot hook source. @returns the private review face. */
@@ -76,10 +120,10 @@ export class ReviewController {
       openReview: (task) => {
         if (!this.canRead() || this.store.getSnapshot().busy) return
         this.select(task)
-        void this.enqueue(() => this.read())
+        void this.enqueue(() => this.streaming ? this.readReview(this.readinessVersion, false) : this.read())
       },
       closeReview: () => { this.select(null) },
-      decideReview: (approved) => { this.decide(approved) },
+      decideReview: (approved, decision) => { this.decide(approved, decision) },
       retryProgress: (id, receipt, options) => { this.retryProgress(id, receipt, options) },
       openProgress: (id) => {
         if (!this.canRead() || this.store.getSnapshot().busy) return
@@ -113,12 +157,7 @@ export class ReviewController {
     try {
       const inbox = unwrap(await this.api.conversationReviews(this.sessionId))
       if (!this.isCurrentRead(version)) return
-      this.store.update((state) => {
-        state.inbox = inbox
-        state.inboxError = inbox.error
-        if (!inbox.error && reconcileSubmission) state.followError = false
-        if (inbox.error && state.progress) state.progress.error = inbox.error
-      })
+      this.acceptInbox(inbox, reconcileSubmission)
       if (inbox.error) return
     } catch (error) {
       if (this.isCurrentRead(version)) this.store.update((state) => {
@@ -129,6 +168,15 @@ export class ReviewController {
     }
     await this.readReview(version, reconcileSubmission)
     await this.readProgress(version)
+  }
+
+  private acceptInbox(inbox: ConversationReviews, reconcileSubmission = false): void {
+    this.store.update((state) => {
+      state.inbox = inbox
+      state.inboxError = inbox.error
+      if (!inbox.error && reconcileSubmission) state.followError = false
+      if (inbox.error && state.progress) state.progress.error = inbox.error
+    })
   }
 
   private async readReview(version: number, reconcileSubmission: boolean): Promise<void> {
@@ -162,10 +210,10 @@ export class ReviewController {
     }
   }
 
-  private async submit(selected: ConversationReviewTask, approved: boolean): Promise<void> {
+  private async submit(selected: ConversationReviewTask, approved: boolean, decision?: HumanReviewDecision): Promise<void> {
     let process: ProcessDetail
     try {
-      process = unwrap(await this.api.reviewFromConversation(this.sessionId, selected.processId, selected.taskId, approved))
+      process = unwrap(await this.api.reviewFromConversation(this.sessionId, selected.processId, selected.taskId, approved, decision))
     } catch (error) {
       if (!this.closed && this.store.getSnapshot().selected === selected) this.store.update((state) => {
         state.submitError = submitError(error)
@@ -174,7 +222,7 @@ export class ReviewController {
     }
     if (this.closed) return
     if (this.store.getSnapshot().selected === selected) this.store.update((state) => {
-      state.detail = { process, inputJson: null }; state.detailError = false; state.decision = approved ? 'approved' : 'rejected'
+      state.detail = { process, inputJson: null }; state.detailError = false; state.decision = approved ? 'approved' : process.status === 'canceled' ? 'rejected' : 'reworked'
     })
     this.onDecision()
     await this.read()
@@ -202,11 +250,11 @@ export class ReviewController {
     })
   }
 
-  private decide(approved: boolean): void {
+  private decide(approved: boolean, review?: HumanReviewDecision): void {
     const { selected, detail, busy, inboxError, detailError, submitError, decision } = this.store.getSnapshot()
-    if (!this.canRead() || busy || inboxError || detailError || submitError || decision
+    if (!this.canRead() || busy || inboxError || detailError || submitError === 'stale' || submitError === 'unconfirmed' || decision
       || !selected || !detail || detail.inputJson === null) return
-    this.write(() => this.submit(selected, approved))
+    this.write(() => this.submit(selected, approved, review))
   }
 
   private follow(id: ProcessId): void {
@@ -238,8 +286,7 @@ export class ReviewController {
     const pending = (this.operation ?? Promise.resolve()).then(operation).finally(() => {
       if (this.operation !== pending) return
       this.operation = undefined
-      const interval = this.store.getSnapshot().inbox?.refreshIntervalMs
-      if (this.canRead() && interval) this.timer = setTimeout(() => { void this.load() }, interval)
+      this.armFallback()
     })
     this.operation = pending
     return pending
@@ -249,6 +296,8 @@ export class ReviewController {
   async dispose(): Promise<void> {
     this.closed = true
     clearTimeout(this.timer)
+    this.stopWatching()
+    await this.stopping
     await this.operation
   }
 }

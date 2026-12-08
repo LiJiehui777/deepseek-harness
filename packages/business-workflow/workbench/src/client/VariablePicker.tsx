@@ -39,8 +39,21 @@ function schemaFor(node: DraftNode, draft: WorkflowDraft, catalog: readonly Work
   if (node.kind === 'action') return catalog.find(action => action.id === node.action)?.outputSchema
   const result = (properties: JsonRecord) => ({ properties: { result: { properties } } })
   if (node.kind === 'start') return result(Object.fromEntries(draft.inputs.map(field => [field.name, { type: field.type }])))
-  if (node.kind === 'condition') return { properties: { result: { type: 'boolean' } } }
-  if (node.kind === 'human') return { properties: { result: {}, approved: { type: 'boolean' } } }
+  if (node.kind === 'condition') return { properties: { result: { type: 'boolean' },
+    ...(node.cases?.length && { matchedCaseId: { type: 'string' }, matchedLabel: { type: 'string' } }) } }
+  if (node.kind === 'foreach') {
+    const action = catalog.find(item => item.id === node.action)
+    return { properties: { result: { type: 'array', items: node.bodyKind === 'action' ? action?.outputSchema ?? {} : {} },
+      failures: { type: 'array' }, total: { type: 'number' }, succeeded: { type: 'number' }, failed: { type: 'number' } } }
+  }
+  if (node.kind === 'join') {
+    const fork = draft.nodes.find(item => item.id === node.parallelNodeId)
+    return result(Object.fromEntries((fork?.branches ?? []).map(branch => [branch.id, { type: 'object' }])))
+  }
+  if (node.kind === 'human') return { properties: { result: {}, approved: { type: 'boolean' }, comment: { type: 'string' },
+    fields: { properties: Object.fromEntries((node.reviewFields ?? []).map(field => [field.name, { type: field.type }])) } } }
+  if (node.kind === 'wait') return { properties: { result: {}, arrived: { type: 'boolean' },
+    ...(node.callbackCredentialRef && { deliveryId: { type: 'string' }, event: { type: 'object' } }) } }
   if (node.kind === 'agent' && node.outputSchemaJson) {
     try {
       const schema: unknown = JSON.parse(node.outputSchemaJson)

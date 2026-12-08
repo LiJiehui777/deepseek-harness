@@ -24,13 +24,13 @@ export interface NodeDebugControls {
 }
 
 function trialBlock(node: DraftNode, action: WorkflowActionDescriptor | undefined, t: Translator): string | undefined {
-  if (node.kind === 'action') {
+  if (node.kind === 'action' || (node.kind === 'foreach' && node.bodyKind !== 'agent')) {
     if (node.action.startsWith('subworkflow.')) return t('nodeTestUnsupported')
     if (action?.sideEffect === 'write') return t('nodeTestWriteForbidden')
     if (!action || !action.available) return stepErrorText(t, action?.unavailableReason ?? '') ?? t('actionSetup')
     return undefined
   }
-  if (node.kind === 'agent' || node.kind === 'condition' || (node.kind === 'end' && node.outputMappingJson?.trim())) return undefined
+  if (node.kind === 'agent' || node.kind === 'foreach' || node.kind === 'condition' || (node.kind === 'end' && node.outputMappingJson?.trim())) return undefined
   return t('nodeTestUnsupported')
 }
 

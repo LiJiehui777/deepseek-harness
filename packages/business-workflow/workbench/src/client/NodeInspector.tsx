@@ -3,16 +3,18 @@ import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import { Button, Input, IconSettingsOutlineRegular, IconThinkOutlineRegular, IconBranchOutlineRegular, IconUserOutlineRegular,
   IconLoadingOutlineRegular, IconPlayOutlineRegular, IconStopFillRegular, IconTrashOutlineRegular, IconCodeOutlineRegular,
-  IconChevronDownOutlineRegular, IconLinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+  IconLinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { conditionOperators } from '@deepseek-ai/dsh-business-workflow-core/control-wire'
 import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflow-core'
 import { upstreamNodeIds, validActionParams } from '../shared/draft.ts'
-import { actionLabel, stepErrorText } from './locales.ts'
+import { ActionPicker, InspectorSelect as Select } from './ActionPicker.tsx'
 import type { DraftNode, NodeKind, WorkflowDraft } from '../shared/types.ts'
 import { canConnectWorkflow } from '../shared/layout.ts'
-import type { WorkflowOutlet } from '../shared/layout.ts'
+import { outletsOf, patchOutlet, type WorkflowOutlet } from '../shared/draft-controls.ts'
 import { MappingFields, SchemaParamForm } from './SchemaParamForm.tsx'
 import { VariablePicker, workflowVariables } from './VariablePicker.tsx'
+import { ConditionGroups, ForeachSettings, ParallelSettings, ReviewSettings } from './ExtendedNodeControls.tsx'
 import { NodeTestSection } from './NodeTestSection.tsx'
 import type { NodeDebugControls } from './NodeTestSection.tsx'
 import type { WorkbenchKey } from './locales.ts'
@@ -33,22 +35,9 @@ type Props = {
 const icons: Record<NodeKind, ReactNode> = {
   start: <IconPlayOutlineRegular />, action: <IconSettingsOutlineRegular />, agent: <IconThinkOutlineRegular />,
   condition: <IconBranchOutlineRegular />, human: <IconUserOutlineRegular />, wait: <IconLoadingOutlineRegular />,
-  end: <IconStopFillRegular />,
+  end: <IconStopFillRegular />, foreach: <IconSettingsOutlineRegular />,
+  parallel: <IconBranchOutlineRegular />, join: <IconLinkOutlineRegular />,
 }
-
-function Select({ label, value, onChange, children }: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  children: ReactNode
-}) {
-  return <label className={css.field}><span>{label}</span><span className={css.selectWrap}>
-    <select className={clsx(css.control)} value={value} onChange={(event) => { onChange(event.target.value) }}>{children}</select>
-    <IconChevronDownOutlineRegular className={css.selectArrow} />
-  </span></label>
-}
-
-const categories = ['builtin', 'connector', 'mcp', 'subworkflow'] as const
 
 function schemaFields(schema: unknown, prefix = '', depth = 0): Array<{ path: string; type: string }> {
   if (!schema || typeof schema !== 'object' || depth > 3) return []
@@ -82,6 +71,14 @@ export function NodeInspector({ node, draft, actionCatalog, step, t, className,
   const selectedAction = actionCatalog.find(action => action.id === node.action)
   const allowBindings = nativeDataConfig || !!node.bindingsJson?.trim()
   const variables = nativeDataConfig ? workflowVariables(draft, node.id, actionCatalog, debugControls.debug, t) : []
+  const advancedBranch = !!node.cases?.length
+  const loop = node.kind === 'foreach'
+  const paired = node.kind === 'parallel' || node.kind === 'join'
+  const templateVariables = nativeDataConfig && (node.kind === 'agent' || node.kind === 'end' || node.kind === 'action' || loop)
+    ? [...variables, { key: 'feedback', name: t('feedbackVariables'), fields: [
+      { source: '', path: 'comment', expression: '{{feedback.comment}}', preview: t('feedbackComment') },
+      { source: '', path: 'count', expression: '{{feedback.count}}', preview: t('feedbackCount') },
+    ] }] : variables
   const mapped = node.bindingsJson?.trim() || node.outputMappingJson?.trim()
   const kind = t(node.kind === 'action' ? 'kind.action' : node.kind)
   return <aside className={clsx(css.inspector, className)} aria-label={t('properties')} data-node-inspector data-kind={node.kind}>
@@ -100,25 +97,10 @@ export function NodeInspector({ node, draft, actionCatalog, step, t, className,
         <section className={css.section} aria-label={t('inspectorTask')}>
           <h4>{t('inspectorTask')}</h4>
           {node.kind === 'action' && <>
-            <Select label={t('action')} value={node.action} onChange={(action) => { onChange({ action, paramsJson: '', bindingsJson: '' }) }}>
-              {!selectedAction && <option value={node.action}>{actionLabel(t, node.action)}</option>}
-              {categories.map((category) => {
-                const group = actionCatalog.filter(action => action.category === category)
-                return group.length > 0 && <optgroup key={category} label={t(`actionCategory.${category}`)}>
-                  {group.map(action => <option key={action.id} value={action.id}>
-                    {actionLabel(t, action.id, action)} · {t(action.sideEffect === 'read' ? 'actionRead' : 'actionWrite')}
-                  </option>)}
-                </optgroup>
-              })}
-            </Select>
-            {!selectedAction && <p className={css.hint}>{t('actionSetup')}</p>}
-            {selectedAction && <>
-              {(!selectedAction.available || selectedAction.sideEffect === 'write') && <p className={css.hint}>
-                {selectedAction.available ? t('actionWrite') :
-                  stepErrorText(t, selectedAction.unavailableReason ?? '') ?? t('actionSetup')}</p>}
-              <SchemaFields label={t('actionOutputs')} schema={selectedAction.outputSchema} />
-            </>}
-            <SchemaParamForm key={node.action} node={node} schema={selectedAction?.inputSchema ?? {}} groups={variables}
+            <ActionPicker value={node.action} catalog={actionCatalog} t={t}
+              onChange={(action) => { onChange({ action, paramsJson: '', bindingsJson: '' }) }} />
+            {selectedAction && <SchemaFields label={t('actionOutputs')} schema={selectedAction.outputSchema} />}
+            <SchemaParamForm key={node.action} node={node} schema={selectedAction?.inputSchema ?? {}} groups={templateVariables}
               t={t} onChange={onChange} allowBindings={allowBindings} />
           </>}
           {(node.kind === 'agent' || node.kind === 'wait') && <label className={css.field}>
@@ -126,19 +108,31 @@ export function NodeInspector({ node, draft, actionCatalog, step, t, className,
               value={node.instruction} onChange={(event) => { onChange({ instruction: event.target.value }) }} />
           </label>}
           {node.kind === 'agent' && <p className={css.hint}>{t('inspectorAgentHint')}</p>}
+          {node.kind === 'wait' && (nativeDataConfig || node.callbackCredentialRef) && <>
+            <label className={css.field}><span>{t('waitCallbackRef')}</span>
+              <Input className={clsx(css.control, css.code)} value={node.callbackCredentialRef ?? ''} maxLength={128}
+                onChange={(event) => { onChange({ callbackCredentialRef: event.target.value }) }} />
+            </label>
+            <p className={css.hint}>{t('waitCallbackHint')}</p>
+          </>}
           {node.kind === 'human' && <><label className={css.field}><span>{t('role')}</span>
             <Input className={clsx(css.control)} value={node.role} onChange={(event) => { onChange({ role: event.target.value }) }} />
-          </label><p className={css.hint}>{t('inspectorHumanHint')}</p></>}
+          </label><p className={css.hint}>{t('inspectorHumanHint')}</p>
+          {nativeDataConfig && <ReviewSettings node={node} sources={sources} t={t} update={onChange} />}
+          </>}
         </section>}
-      {node.kind !== 'start' && !mapped && <section className={css.section} aria-label={t('inspectorInput')}>
+      {node.kind !== 'start' && !mapped && !paired && !advancedBranch && <section className={css.section} aria-label={t('inspectorInput')}>
         <h4><IconLinkOutlineRegular />{t('inspectorInput')}</h4>
-        <Select label={t('source')} value={node.source} onChange={(source) => { onChange({ source }) }}>
+        <Select label={t('source')} value={node.source} onChange={(source) => { onChange(loop ? { source, itemsSource: undefined } : { source }) }}>
           <option value="">{t('startup')}</option>{sources.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </Select>
         <label className={css.field}><span>{t('field')}</span><Input className={clsx(css.control, css.code)} icon={<IconCodeOutlineRegular />}
-          value={node.field} onChange={(event) => { onChange({ field: event.target.value }) }} /></label>
-        {node.kind === 'condition' && <VariablePicker groups={variables} t={t}
-          onPick={(field) => { onChange({ source: field.source, field: field.path }) }} />}
+          value={node.field} onChange={(event) => {
+            const field = event.target.value
+            onChange(loop ? { field, itemsSource: undefined } : { field })
+          }} /></label>
+        {(node.kind === 'condition' || loop) && <VariablePicker groups={variables} t={t}
+          onPick={(field) => { onChange({ source: field.source, field: field.path, ...(loop && { itemsSource: undefined }) }) }} />}
         <p className={css.hint}>{t(node.source ? 'inspectorUpstreamHint' : 'inspectorStartupHint')}</p>
       </section>}
       {node.kind === 'agent' && (allowBindings || node.outputSchemaJson?.trim()) &&
@@ -151,41 +145,45 @@ export function NodeInspector({ node, draft, actionCatalog, step, t, className,
           </label>
           <p className={css.hint}>{t(validActionParams(node.outputSchemaJson) ? 'dataOutputSchemaHint' : 'issue.dataConfig')}</p>
           <h4 className={css.mappingTitle}>{t('dataBindingsAgent')}</h4>
-          <MappingFields value={node.bindingsJson ?? ''} label={t('dataBindings')} groups={variables} t={t}
+          <MappingFields value={node.bindingsJson ?? ''} label={t('dataBindings')} groups={templateVariables} t={t}
             onChange={(bindingsJson) => { onChange({ bindingsJson }) }} />
         </details>}
       {node.kind === 'end' && (nativeDataConfig || mapped) &&
         <details className={clsx(css.section, css.dataConfig)} open={mapped ? true : undefined}>
           <summary>{t('dataOutputMapping')}</summary>
-          <MappingFields value={node.outputMappingJson ?? ''} label={t('dataOutputMapping')} groups={variables} t={t}
+          <MappingFields value={node.outputMappingJson ?? ''} label={t('dataOutputMapping')} groups={templateVariables} t={t}
             onChange={(outputMappingJson) => { onChange({ outputMappingJson }) }} />
         </details>}
+      {nativeDataConfig && (loop || paired) && <section className={css.section} aria-label={t('inspectorTask')}>
+        <h4>{t('inspectorTask')}</h4>
+        {loop ? <ForeachSettings node={node} actions={actionCatalog} groups={templateVariables} t={t} update={onChange} />
+          : <ParallelSettings node={node} draft={draft} t={t} update={onChange} />}
+      </section>}
       {nativeDataConfig && <NodeTestSection node={node} action={selectedAction} controls={debugControls} t={t} />}
       {node.kind === 'condition' && <section className={css.section} aria-label={t('inspectorCondition')}>
         <h4><IconBranchOutlineRegular />{t('inspectorCondition')}</h4>
-        <div className={css.rule}>
+        {!advancedBranch && <div className={css.rule}>
           <Select label={t('operator')} value={node.operator} onChange={(operator) => { onChange({ operator: operator as DraftNode['operator'] }) }}>
-            {(['eq', 'neq', 'exists'] as const).map(value => <option key={value} value={value}>{t(`operator.${value}`)}</option>)}
+            {(nativeDataConfig ? conditionOperators : ['eq', 'neq', 'exists'] as const).map(value => <option key={value} value={value}>{t(`operator.${value}`)}</option>)}
           </Select>
-          {node.operator !== 'exists' && <label className={css.field}><span>{t('inspectorExpected')}</span>
+          {!['exists', 'not_exists', 'is_empty', 'not_empty'].includes(node.operator) && <label className={css.field}><span>{t('inspectorExpected')}</span>
             <Input className={clsx(css.control, css.code)} value={node.expected}
               onChange={(event) => { onChange({ expected: event.target.value }) }} />
           </label>}
-        </div>
-        <p className={css.hint}>{t('expected')}</p>
+        </div>}
+        {nativeDataConfig && <ConditionGroups node={node} groups={variables} t={t} update={onChange} />}
+        {!advancedBranch && <p className={css.hint}>{t('expected')}</p>}
         <label className={css.field}><span>{t('inspectorRuleNote')}</span><textarea className={clsx(css.control)} rows={3}
           value={node.instruction} onChange={(event) => { onChange({ instruction: event.target.value }) }} /></label>
       </section>}
       {node.kind !== 'end' && <section className={css.section} aria-label={t('inspectorRouting')}>
         <h4>{t('inspectorRouting')}</h4>
-        <div className={clsx(css.route, node.kind === 'condition' && css.routeYes)}>
-          <Select label={t(node.kind === 'condition' ? 'inspectorTrue' : 'inspectorNext')} value={node.next}
-            onChange={(next) => { onChange({ next }) }}>{targetOptions('next')}</Select>
-        </div>
-        {node.kind === 'condition' && <div className={clsx(css.route, css.routeNo)}>
-          <Select label={t('inspectorFalse')} value={node.otherwise}
-            onChange={(otherwise) => { onChange({ otherwise }) }}>{targetOptions('otherwise')}</Select>
-        </div>}
+        {outletsOf(node).map(({ outlet, target, label }) => <div key={outlet}
+          className={clsx(css.route, node.kind === 'condition' && (outlet === 'otherwise' ? css.routeNo : css.routeYes))}>
+          <Select label={label ?? t(node.kind !== 'condition' ? 'inspectorNext'
+            : outlet === 'otherwise' ? advancedBranch ? 'inspectorOtherwise' : 'inspectorFalse' : 'inspectorTrue')}
+          value={target} onChange={(selected) => { onChange(patchOutlet(node, outlet, selected)) }}>{targetOptions(outlet)}</Select>
+        </div>)}
       </section>}
       {node.kind === 'end' && <p className={css.hint}>{t('inspectorEndHint')}</p>}
     </div>

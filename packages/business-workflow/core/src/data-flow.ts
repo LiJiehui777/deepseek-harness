@@ -1,7 +1,7 @@
 /** Deterministic data binding over admitted inputs and completed node output. */
-import type { WorkflowBinding, WorkflowNodeV2 } from './index.ts'
+import type { WorkflowBinding, WorkflowNode, WorkflowNodeV2 } from './index.ts'
 
-type InputNode = Extract<WorkflowNodeV2, { input: WorkflowBinding }>
+type InputNode = Extract<WorkflowNode, { input: WorkflowBinding }>
 type ConditionNode = Extract<WorkflowNodeV2, { kind: 'condition' }>
 type JsonObject = Record<string, unknown>
 
@@ -15,7 +15,12 @@ const protectedKeys = new Set(['__proto__', 'constructor', 'prototype'])
 export interface WorkflowValues {
   inputs: unknown
   output(nodeId: string): unknown
+  loop?: { item: unknown; index: number } | undefined
+  feedback?: { comment: string; count: number } | undefined
 }
+
+type MappingRoot = 'item' | 'index' | 'feedback'
+type MappingReference = WorkflowBinding | { from: MappingRoot; path: string[] }
 
 /**
  * Resolve a reference through own data fields, including numeric array positions.
@@ -25,8 +30,11 @@ export interface WorkflowValues {
  * @returns the selected value or undefined for a missing field.
  */
 export function resolveBinding(ref: WorkflowBinding, inputs: unknown, result: (nodeId: string) => unknown): unknown {
-  let value = ref.from === 'inputs' ? inputs : result(ref.nodeId)
-  for (const part of ref.path) {
+  return readPath(ref.from === 'inputs' ? inputs : result(ref.nodeId), ref.path)
+}
+
+function readPath(value: unknown, path: readonly string[]): unknown {
+  for (const part of path) {
     if (protectedKeys.has(part)) throw new Error('WORKFLOW_INPUT_FIELD_INVALID')
     if (value === null || typeof value !== 'object' || !Object.hasOwn(value, part)) return undefined
     value = (value as JsonObject)[part]
@@ -34,14 +42,18 @@ export function resolveBinding(ref: WorkflowBinding, inputs: unknown, result: (n
   return value
 }
 
-function reference(expression: string): WorkflowBinding {
+function reference(expression: string, roots: readonly MappingRoot[]): MappingReference {
   const [root, ...path] = expression.trim().split('.')
-  if (!path.length || path.some(part => !segment.test(part) || protectedKeys.has(part))) {
+  if (path.some(part => !segment.test(part) || protectedKeys.has(part))) {
     throw new Error('WORKFLOW_BINDING_EXPRESSION_INVALID')
   }
-  if (root === 'inputs') return { from: 'inputs', path }
+  if (root === 'inputs' && path.length) return { from: 'inputs', path }
   const [nodeId, ...fields] = path
   if (root === 'nodes' && nodeId !== undefined && fields.length) return { from: 'node', nodeId, path: fields }
+  const dynamic = roots.find(value => value === root)
+  if (dynamic && (dynamic !== 'index' || path.length === 0) && (dynamic !== 'feedback' || path.length > 0)) {
+    return { from: dynamic, path }
+  }
   throw new Error('WORKFLOW_BINDING_EXPRESSION_INVALID')
 }
 
@@ -54,8 +66,8 @@ function mappingObject(text: string): JsonObject {
   return value as JsonObject
 }
 
-function fragments(text: string): Array<{ start: number; end: number; ref: WorkflowBinding }> {
-  const matches: Array<{ start: number; end: number; ref: WorkflowBinding }> = []
+function fragments(text: string, roots: readonly MappingRoot[]): Array<{ start: number; end: number; ref: MappingReference }> {
+  const matches: Array<{ start: number; end: number; ref: MappingReference }> = []
   let cursor = 0
   function literal(start: number, end: number): void {
     if (/\{\{|\}\}/u.test(text.slice(start, end))) throw new Error('WORKFLOW_BINDING_EXPRESSION_INVALID')
@@ -63,7 +75,7 @@ function fragments(text: string): Array<{ start: number; end: number; ref: Workf
   for (const match of text.matchAll(markers)) {
     literal(cursor, match.index)
     cursor = match.index + match[0].length
-    matches.push({ start: match.index, end: cursor, ref: reference(match[1] ?? '') })
+    matches.push({ start: match.index, end: cursor, ref: reference(match[1] ?? '', roots) })
   }
   literal(cursor, text.length)
   return matches
@@ -81,22 +93,39 @@ function transform(value: unknown, read: (text: string) => unknown, depth = 0): 
   }))
 }
 
-/** Get the referenced upstream nodes while validating every expression in a JSON object. */
-export function mappingDependencies(text: string): ReadonlySet<string> {
+/**
+ * Validate a mapping and collect its referenced ancestors.
+ * @param text - JSON mapping from the draft.
+ * @param roots - additional namespaces available to this node.
+ * @returns referenced predecessor ids.
+ */
+export function mappingDependencies(text: string, roots: readonly MappingRoot[] = []): ReadonlySet<string> {
   const ids = new Set<string>()
   transform(mappingObject(text), (item) => {
-    for (const { ref } of fragments(item)) if (ref.from === 'node') ids.add(ref.nodeId)
+    for (const { ref } of fragments(item, roots)) if (ref.from === 'node') ids.add(ref.nodeId)
     return item
   })
   return ids
 }
 
-/** Evaluate a JSON mapping with typed whole references and text interpolation. */
-export function evaluateMapping(text: string, values: WorkflowValues): JsonObject {
+/**
+ * Evaluate typed whole references and text interpolation from a JSON mapping.
+ * @param text - declared JSON mapping.
+ * @param values - workflow inputs and committed outputs.
+ * @param roots - additional namespaces available to this node.
+ * @returns resolved JSON parameters.
+ */
+export function evaluateMapping(text: string, values: WorkflowValues, roots: readonly MappingRoot[] = []): JsonObject {
   const encoder = new TextEncoder()
   let remaining = maximumValueBytes
-  const read = (ref: WorkflowBinding): { value: unknown; text: string } => {
-    const value = resolveBinding(ref, values.inputs, id => values.output(id))
+  const read = (ref: MappingReference): { value: unknown; text: string } => {
+    let value: unknown
+    switch (ref.from) {
+      case 'inputs': case 'node': value = resolveBinding(ref, values.inputs, id => values.output(id)); break
+      case 'item': value = readPath(values.loop?.item, ref.path); break
+      case 'index': value = values.loop?.index; break
+      case 'feedback': value = readPath(values.feedback ?? { comment: '', count: 0 }, ref.path); break
+    }
     if (value === undefined) throw new Error('WORKFLOW_BINDING_VALUE_MISSING')
     const encoded = JSON.stringify(value)
     remaining -= encoder.encode(encoded).byteLength
@@ -104,7 +133,7 @@ export function evaluateMapping(text: string, values: WorkflowValues): JsonObjec
     return { value, text: typeof value === 'string' ? value : encoded }
   }
   const output = transform(mappingObject(text), (item) => {
-    const found = fragments(item)
+    const found = fragments(item, roots)
     const first = found[0]
     if (!first) return item
     if (found.length === 1 && !item.slice(0, first.start).trim() && !item.slice(first.end).trim()) {
@@ -127,12 +156,28 @@ function boundedObject(value: JsonObject): JsonObject {
   return value
 }
 
-/** Resolve the inputs of an executable node, including an action's explicit parameter object. */
+/**
+ * Merge configured parameters with the resolved bindings for one action.
+ * @param fixedJson - bounded JSON object from the workflow configuration.
+ * @param dynamic - optional bindings that replace matching fields.
+ * @returns the merged object within the UTF-8 input limit.
+ */
+export function mergeWorkflowParams(fixedJson: string, dynamic?: JsonObject): JsonObject {
+  const fixed = mappingObject(fixedJson)
+  return dynamic === undefined ? fixed : boundedObject({ ...fixed, ...dynamic })
+}
+
+/**
+ * Resolve the input of an executable node, including its configured parameters.
+ * @param node - node with an input reference or explicit parameters.
+ * @param values - workflow inputs and available ancestor outputs.
+ * @returns the payload supplied to the node.
+ */
 export function resolveNodeInput(node: InputNode, values: WorkflowValues): unknown {
   if ((node.kind === 'action' || node.kind === 'agent') && node.bindingsJson !== undefined) {
-    const dynamic = evaluateMapping(node.bindingsJson, values)
+    const dynamic = evaluateMapping(node.bindingsJson, values, ['feedback'])
     if (node.kind === 'agent' || node.paramsJson === undefined) return dynamic
-    return boundedObject({ ...mappingObject(node.paramsJson), ...dynamic })
+    return mergeWorkflowParams(node.paramsJson, dynamic)
   }
   if (node.kind === 'action' && node.paramsJson !== undefined) return JSON.parse(node.paramsJson) as unknown
   return resolveBinding(node.input, values.inputs, id => values.output(id))

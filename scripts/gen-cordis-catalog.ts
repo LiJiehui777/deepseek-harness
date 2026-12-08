@@ -305,6 +305,7 @@ export const EVENT_SCOPE_PAGE: Record<string, string> = {
   'web': 'web.md',
   'webserver': 'web-server.md',
   'workflow': 'workflow.md',
+  'workflow-actions': 'business-workflow.md',
   'workspace': 'workspace.md',
   'working-directory': 'working-directory.md',
   'worktree': 'worktrees.md',
@@ -347,8 +348,12 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
  */
 export const LINK_MAP: Readonly<Record<string, string>> = {
   ConversationReviewDetail: 'business-workflow.md',
+  HumanReviewDecision: 'business-workflow.md',
+  WorkbenchChangeFrame: 'business-workflow.md',
   RetryWorkflowStepOptions: 'business-workflow.md',
   WorkflowActionView: 'business-workflow.md',
+  WorkflowTriggerView: 'business-workflow.md',
+  SaveWorkflowTriggerRequest: 'business-workflow.md',
   TestWorkflowNodeRequest: 'business-workflow.md',
   TestWorkflowNodeResult: 'business-workflow.md',
   ConfigureWorkflowSubPluginRequest: 'business-workflow.md',

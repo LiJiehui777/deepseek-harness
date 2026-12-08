@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Domain, DomainSpec } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
-import { subworkflowActionPrefix, workflowGraphSchema } from '@deepseek-ai/dsh-business-workflow-core'
+import { isNativeDefinitionId, subworkflowActionPrefix, workflowGraphSchema } from '@deepseek-ai/dsh-business-workflow-core'
 import type { WorkflowSideEffect } from '@deepseek-ai/dsh-business-workflow-core'
 import { parseDraft } from '../shared/draft.ts'
 import type { ConfigureWorkflowSubPluginRequest, WorkflowPublication, WorkflowSubPluginView, WorkflowTemplate } from '../shared/runtime.ts'
@@ -76,7 +76,7 @@ export class WorkflowSubPluginHost {
   published(): PublishedWorkflow[] {
     return this.options.templates().flatMap(({ id, published }) => {
       if (!published) return []
-      const native = published.definitionId.startsWith('ts-v2:')
+      const native = isNativeDefinitionId(published.definitionId)
       const settings = this.settings(id)
       return [{ publication: published, draft: parseDraft(published.draftJson), native,
         settings: native ? settings : { ...settings, exposure: 'exclusive-session', allowSubworkflow: false } }]

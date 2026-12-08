@@ -9,13 +9,15 @@ kind: "package-reference"
 
 ## 概述
 
-在 DH 内设计业务流程，并通过 Flowable 或 TS 引擎执行固定版本。可以配置节点与输入引用、查看持久实例、办理人工任务及确认等待回执。DH 分析节点不开放工具。MES、SDCC、EIP 动作需要单独接入。草稿可保存到服务端并发布，DH 能在对话中发现和启动已发布流程。发布版本及引擎实例跨刷新保留。
+在 DH 内设计业务流程，并通过原生 TS 引擎执行固定版本。可以配置节点与输入引用、查看持久实例、办理人工任务及确认等待回执。DH 分析节点不开放工具。MES、SDCC、EIP 动作需要单独接入。草稿可保存到服务端并发布，DH 能在对话中发现和启动已发布流程。发布版本及引擎实例跨刷新保留。
 
 ## 目录
 
 - [使用本包](#use-this-package)
 - [执行语义](#execution-semantics)
 - [数据配置与单节点试跑](#data-configuration)
+- [自动化触发](#automation-triggers)
+- [复杂控制流](#advanced-control-flow)
 - [模型体验](#model-experience)
 - [已知限制与后续工作](#known-limitations-and-deferred-work)
 - [开发备注](#dev-note)
@@ -23,25 +25,28 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-[中天覆盖配置](../../../apps/cli/config/examples/ztt/cordis.yml)启用侧栏面板并提供全部 Host 配置。通用 Web bundle 默认禁用本包。浏览器通过已认证的 DH Typert Remote 命名空间 `businessWorkflows` 操作；引擎凭证只在 Host 持有，每次请求通过 `passwordEnv` 解析。
-
-本地引擎 [Compose 文件](engine/compose.yml)固定 Flowable 8.0.0，将 8082 端口绑定到本机，H2 数据库存入命名卷。将 `DH_FLOWABLE_PASSWORD` 放在私有环境文件中，并向 DH 提供相同的凭证引用；在仓库根目录运行 `docker compose --project-name dh-flowable --env-file .local/flowable/engine.env -f packages/business-workflow/workbench/engine/compose.yml up -d`。重启引擎时不要删除数据卷。
-
-Flowable 必须配置 `baseUrl`、`username`、`passwordEnv`、`tenantId`、`requestTimeoutMs`、`pollIntervalMs`、`analysisTimeoutMs` 、`lockDurationMs` 和 `maxTemplates`。租约必须长于分析超时加三次 REST 请求超时。远程引擎必须使用 HTTPS。每个部署使用独立租户及包含租户名的外部任务主题。[生成的配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-business-workflow-workbench)定义字段检查。
-
-增强版配置初始化后，可以在中天配置之后加载 [TS 覆盖配置](../../../apps/cli/config/examples/ztt-typescript/cordis.yml)。
+[中天覆盖配置](../../../apps/cli/config/examples/ztt/cordis.yml)默认启用工作流侧栏和 TS 引擎。初始化增强版配置后可直接启动。DH 将 `business_workflow_runtime` 和 `business_workflow_triggers` 路由到当前数据目录的 `business-workflows.sqlite`。通用 Web bundle 默认禁用工作台。浏览器通过已认证的 `businessWorkflows` Remote 命名空间操作。
 
 ```bash
-DSH_ENHANCED_WORKFLOW_ENGINE=typescript pnpm run start:enhanced
+pnpm run start:enhanced
 ```
 
-新手动实例和新发布版本使用 TS 引擎。并发数只在选择 TS 引擎时生效。该配置将运行检查点存入当前 DH 数据目录的 `business-workflows.sqlite`。沿用原 DH 数据目录以及 Flowable 租户、卷和凭证，可在同一界面查询和办理旧实例。早期发布版本继续用 Flowable 执行，切换到 TS 要重新发布并在会话里选择新版本。没有旧实例的部署可以省略 TS 覆盖配置里的三个 Flowable 连接字段。
+<details>
+<summary>兼容旧 Flowable 实例</summary>
 
-使用「Flowable 接入验证」模板验证内置数据传递、人工审核、接收等待与条件分支。`core.echo` 只传递选中输入，不执行外部操作。「高级设置」默认收起，包含流程入参声明。「开发调试」同样默认收起，包含 JSON 输入、手动执行和模拟预览；JSON 初始值为 `{}`。日常使用在会话中选择已发布流程并发起需求。条件支持将输入字段与 JSON 标量比较（`eq` 或 `neq`），或检查字段是否存在。验证模板默认读取启动参数中的 `approved`。用户文字不会转换为脚本或 EL 表达式。
+通过[兼容覆盖配置](../../../apps/cli/config/examples/ztt-flowable-legacy/cordis.yml)显式选择 Flowable。[Compose 文件](engine/compose.yml)固定 Flowable 8.0.0，将 8082 端口绑定到本机，并将 H2 数据保存在命名卷。继续使用原 DH 数据目录、`tenantId`、引擎密码和数据卷。参见[启动命令](../../../README.zh.md#start-flowable)。
+
+Flowable 使用 `baseUrl`、`username`、`passwordEnv`、`tenantId`、`requestTimeoutMs`、`pollIntervalMs`、`analysisTimeoutMs`、`lockDurationMs` 和 `maxTemplates`。租约须长于分析超时加三次 REST 请求超时。远程引擎须使用 HTTPS。[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-business-workflow-workbench)定义字段校验。切换到 TS 时请重新发布并在会话里选择新版本。
+
+</details>
+
+使用内置「引擎接入验证」模板验证内置数据传递、人工审核、接收等待与条件分支。`core.echo` 只传递选中输入，不执行外部操作。「高级设置」默认收起，包含流程入参声明。「开发调试」同样默认收起，包含 JSON 输入、手动执行和模拟预览；JSON 初始值为 `{}`。日常使用在会话中选择已发布流程并发起需求。条件支持将输入字段与 JSON 标量比较（`eq` 或 `neq`），或检查字段是否存在。验证模板默认读取启动参数中的 `approved`。用户文字不会转换为脚本或 EL 表达式。
 
 「企业微信待办整理」模板读取未完成待办，交给 DH 生成建议，再停在人工确认处。先在当前配置中启用企业微信官方插件，授权可访问待办的机器人。模板通过该插件的 CLI 和账号读取第一页，默认 10 项未完成待办。节点校验和筛选 CLI 返回字段，再交给流程，执行此节点无需调用模型。结果保留分页及截断标记；示例不创建待办或消息，也不完成待办。连接或权限缺失时节点停止并提示检查设置。
 
 TS 工作流可以在「连接器动作」选择 `wecom.todos.list`、`wecom.todos.get` 或 `wecom.todos.create`。节点支持固定 JSON 参数，例如列表的 `{"limit":20,"cursor":"上一页返回的游标"}`、详情的 `{"todo_id":"td_example"}` 和创建个人待办的 `{"title":"复核检验报告"}`。详情和创建也可接收上游绑定提供的参数对象。创建动作校验官方账号当前授权，每次创建一条个人待办。[企业微信 CLI 的待办接口](https://github.com/WecomTeam/wecom-cli/tree/main/skills/wecomcli-todo/references)
+
+授权官方飞书插件后，TS 工作流可使用 `feishu.tasks.list`、`feishu.doc.read` 和 `feishu.tasks.create`。任务列表每页最多 20 条并返回 `next_cursor`。文档动作返回限长的脱敏 Markdown。创建个人任务前会验证当前用户账号，并遵循流程的本机审批门禁。
 
 在连接器设置中启用 MCP Server 后，其可直接调用的工具会出现在节点下拉框中。连接断开或停用后，动作从目录撤下，草稿保留原先选择的动作编号。MCP 工具默认按外部写入处理。部署者可在 `mcpReadOnlyActions` 配置中列出允许只读的确切动作编号，并且 Server 必须声明 `readOnlyHint`。MCP 调用中断后由操作人处理。凭证通过连接器设置提供。
 
@@ -63,9 +68,30 @@ TS 工作流可以在「连接器动作」选择 `wecom.todos.list`、`wecom.tod
 
 会话输入框上方的卡片优先展示当前执行状态和具体审核事项。执行中显示最近完成的业务步骤及当前步骤，结果反馈属于后续阶段，不预判条件分支。流程名称放在底部作为辅助信息，模拟数据标识来自固定版本的流程图。「查看进度」展示已完成及当前步骤、已保存输出和可展开的实例信息。失败的 TS 节点也可在这里重试，查询和操作会校验实例属于发起会话。「更多操作」提供刷新和显式恢复跟进。
 
-待人工审核任务包括会话先前所选工作流产生的实例。每个任务名称只出现一次，旁边提供「查看并审核」。审核详情显示固定版本的节点输入和可展开的上游依据。通过后继续同一实例。退回会终止实例。工作流页面入口仍保留。两个入口都会刷新引擎状态；已结束任务的详情不会自动切换到下一项审批。卡片显示最早的 30 项待审核及完整数量，处理后补充后续任务；会话历史加载完成且服务端激活会话后，卡片从引擎恢复任务。读取失败时可以刷新；审核提交结果未确认时，先刷新这条任务的状态再尝试提交。
+待人工审核任务包括会话先前所选工作流产生的实例。每个任务名称只出现一次，旁边提供「查看并审核」。审核详情显示固定版本的节点输入和可展开的上游依据。通过后继续同一实例。退回会按发布版本的配置终止实例或回到指定上游步骤。工作流页面入口仍保留。两个入口都会刷新引擎状态；已结束任务的详情不会自动切换到下一项审批。卡片显示最早的 30 项待审核及完整数量，处理后补充后续任务；会话历史加载完成且服务端激活会话后，卡片从引擎恢复任务。读取失败时可以刷新；审核提交结果未确认时，先刷新这条任务的状态再尝试提交。
 
 通过 agent 工具启动时，流程会关联到发起会话。启动成功的结果携带原生结束标记，停止后续模型步骤；现有 `agent/turn-stopping` 扩展会让同一轮次保持待处理，期间由对应引擎执行或等待人工输入，不产生模型请求。人工通过后，引擎运行后续节点；完成、终止或步骤受阻时，将有限大小的已保存依据写入原 Session，并恢复其 agent 自动反馈。卡片展示等待及后续执行状态。TS 节点失败后可在执行实例或原会话的进度详情中选择「重试此步骤」。写入结果未知时，先在外部系统核对，然后确认未生效，才可重新提交。DH 继续跟进同一实例，复用此前已完成的步骤与审批。旧实例可点击「让 DH 继续跟进」显式关联。停止会话只取消跟进，不会终止引擎实例。
+
+<a id="automation-triggers"></a>
+
+## 自动化触发
+
+在「工作流 → 自动化触发」选择一个已启用的 TS 流程，可按至少 60 秒的固定间隔、指定 IANA 时区的每日或每周时间，或五字段 Cron 启动。触发器保存固定入参、冷却间隔及并发上限。Host 停机或休眠时错过的时间点会跳过。新实例使用当前发布版本。自动启动的审核统一在「工作流 → 人工待办」办理。
+
+启用签名回调时，在工作台的 Host 配置中设置 `enableHttpWebhooks: true` 并重启 DH。Host 根据配置的引用解析凭证。外部启动地址从触发器卡片复制。要由外部系统确认等待节点，先在节点设置里填写回调凭证引用，再从正在等待的实例里复制回调路径。没有回调凭证的等待节点可由本机操作人确认。
+
+```http
+POST /api/business-workflows/hooks/trigger/<pathToken>
+POST /api/business-workflows/hooks/wait/<runId>/<receipt>
+```
+
+发送 JSON 对象，并携带 `X-DH-Timestamp`（Unix 秒）、`X-DH-Delivery`（1–128 个字母、数字、点号、下划线或短横线）和 `X-DH-Signature`（`sha256=<hex>`）。对以下 UTF-8 前缀及原始请求体字节计算 HMAC-SHA256。签名使用原样路径，路径不附查询参数。
+
+```text
+timestamp + "." + delivery + "." + pathname + "." + rawBody
+```
+
+默认允许 300 秒时钟偏差，请求体默认上限为 64 KiB。签名错误或时间戳过期返回 `401`。等待节点未配置回调凭证时返回 `403`。重复提交同一交付编号及请求体时返回原实例编号。编号相同且请求体变化返回 `409`。请求体超限返回 `413`，超过冷却或并发上限返回 `429`。Webhook 入参映射可从 `inputs` 引用请求体，已验签的等待事件可通过 `{{nodes.wait-id.event.field}}` 传给下游。
 
 <a id="execution-semantics"></a>
 ## 执行语义
@@ -105,7 +131,7 @@ Flowable 人工审核使用分配给 `dh-local-operator` 的用户任务。已�
 
 DH 分析节点可以配置「结构化输出」JSON Schema。DH 接受一个 JSON 值或一个完整的 JSON 代码块，并按工具使用的 Schema 子集校验结果。下游条件可直接判断 `result.requiresReview` 等字段。结束节点的「流程输出映射」使用同一套引用语法。映射结果保存在 `result`，也供父流程读取。
 
-展开「单步试跑与样本」，填写启动参数样本后点击「试跑此节点」。后续节点尚未接完时也可以试跑。试跑成功后可固定输出，也可以手动填写脱敏模拟输出。下游试跑直接读取固定样本，样本只在当前浏览器编辑会话内使用，保存和导出草稿时排除。
+展开「单步试跑与样本」，填写启动参数样本后点击「试跑此节点」。试跑会校验所选节点的配置，并沿连线确定可用的上游样本。其他节点可继续编辑。试跑成功后可固定输出，也可以手动填写脱敏模拟输出。下游试跑直接读取固定样本，样本只在当前浏览器编辑会话内使用，保存和导出草稿时排除。
 
 本机操作人也可调用 `businessWorkflows.testNode({ draftJson, nodeId, sampleJson })`。在 `sampleJson` 里通过 `inputs` 提供启动参数，通过 `nodes` 提供上游节点已保存的输出结构。
 
@@ -120,6 +146,19 @@ DH 分析节点可以配置「结构化输出」JSON Schema。DH 接受一个 JS
 ```
 
 接口返回 `inputJson` 和 `outputJson`。只读动作与分析节点使用当前连接器和模型的配置。条件和配置了输出映射的结束节点可直接用样本计算。试跑不会创建流程实例。验证写入时，请通过配置了审批的流程执行。
+
+<a id="advanced-control-flow"></a>
+
+## 复杂控制流
+
+TypeScript 引擎把使用原有能力的草稿发布为 `ts-v2:`，把使用复杂控制流的草稿发布为 `ts-v3:`。引擎可以读取两种发布格式，并从已有 SQLite 检查点继续运行。
+
+- **条件判断。** 可添加最多 8 个按顺序判断的分支。每组可配置全部满足或任一满足，首个命中的分支生效，其余走「否则」。输出含 `matchedCaseId` 和 `matchedLabel`。规则支持相等、数字大小、包含、列表成员、空值和字段是否存在。
+- **人工审批。** 可配置审批字段和意见，以及退回本轮已经过的上游步骤。退回路线可位于同一个分支内，或覆盖整个已配对的并行区域。编译器会拦截跨写入动作的退回路线。通过后的输出包含 `comment` 和 `fields`。后续节点可引用 `{{feedback.comment}}` 和 `{{feedback.count}}`，DH 分析重跑时会收到最近一次退回意见。
+- **逐项处理。** 选择数组字段，再选择动作、DH 分析或已发布的子工作流。每项独立保存检查点。循环体可引用 `{{item}}`、`{{item.field}}` 和从 0 开始的 `{{index}}`。默认最多迭代 20 次，硬上限为 50 次。超限可选择停止或截断。重试从失败项继续。只读试跑最多执行前 3 项。切换循环动作会清空固定参数。单项的固定参数和动态参数合并后上限为 256 KiB。
+- **并行分支与汇聚。** 可把 2 至 6 条互不串线的分支汇入配对节点。每条分支独立审批、等待和重试，并共享全局并发名额。分支失败时可选择暂停其他分支，或让其他分支跑完。后续节点通过 `nodes.<joinId>.result.<branchId>` 读取分支末尾的输出。
+
+在执行实例的「历史输出」可查看之前的退回轮次和循环单项。工作台和发起会话的审批卡片通过推送接收 TypeScript 状态变化。连接恢复期间，以及有活动旧 Flowable 实例需要跟进时，界面按需查询状态。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -181,7 +220,7 @@ Analyze the supplied business data and return findings, evidence, and uncertaint
 
 - 本包尚未实现 MES、SDCC、EIP、台账与报告连接器动作，这些任务保持等待；分析 worker 无法代替它们执行操作。
 - 人工角色与等待回执使用 DH 本机认证；企业身份、角色成员关系及已认证的上游回调需单独接入。
-- 失败或结果不确定的任务不自动重试。工作流工具仅允许本地对话调用，且只能查询或终止由该对话启动的实例。分布式启动去重、有界循环、任意 BPMN 导入及结构化模型输出映射需另行实现。
+- 失败或结果不确定的任务不自动重试。工作流工具仅允许本地对话调用，且只能查询或终止由该对话启动的实例。分布式启动去重与任意 BPMN 导入需另行实现。
 
 <a id="dev-note"></a>
 ### 开发备注

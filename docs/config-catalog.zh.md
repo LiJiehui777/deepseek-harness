@@ -518,13 +518,15 @@ export type Config = LocalConfig
 ## `@deepseek-ai/dsh-business-workflow-workbench`
 
 - `inject`: `credentials` · `typert` · `agents` · `agentDefaultModel` · `sessions` · `tools` · `storageDomain` · `systemPrompt`
-- `source`: [`packages/business-workflow/workbench/src/index.ts:52`](../packages/business-workflow/workbench/src/index.ts)
+- `source`: [`packages/business-workflow/workbench/src/index.ts:59`](../packages/business-workflow/workbench/src/index.ts)
 
 ```ts config-catalog
 /** Execution profile, tenant isolation, and worker deadlines. */
 export interface Config {
   /** Engine used for new ad hoc runs and newly published versions. */
   engine?: 'flowable' | 'typescript'
+  /** Mount signature-verified workflow HTTP hooks on the running Web Server. */
+  enableHttpWebhooks?: boolean
   /** Concurrent step limit when engine is typescript. Defaults to eight. */
   maxConcurrentSteps?: number
   /** Maximum number of workflow publications exposed as individually named Agent tools. */

@@ -14,6 +14,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { WorkflowChooser } from './WorkflowChooser.tsx'
 import { ConversationChoiceController } from './conversation-controller.ts'
 import { EngineController } from './engine-controller.ts'
+import { watchRemote } from './remote-watch.ts'
 import { ReviewController } from './review-controller.ts'
 import { WorkflowSubPluginsPanel } from './SubPluginPanel.tsx'
 import { ConversationReviews } from './ConversationReviews.tsx'
@@ -34,7 +35,8 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'business-workflow: locale')
   const t = ctx.locale.bind(NS)
   const store = createWorkbenchStore(t)
-  const engine = new EngineController(ctx.remote.businessWorkflows)
+  const engine = new EngineController(ctx.remote.businessWorkflows,
+    watchRemote(ctx.remote, 'Workflow workbench', signal => ctx.remote.businessWorkflows.watchWorkbench(signal)))
   const face = engine.face()
   ctx.effect(() => () => engine.dispose(), 'business-workflow: engine projection')
   void engine.load()
@@ -100,7 +102,8 @@ export function apply(ctx: Context): void {
               && catalog.getSnapshot().byId[sessionId]?.agentAvailable === true
               && !sessionId.startsWith('enterprise-')
           }
-          const owned = new ReviewController(scope.remote.businessWorkflows, sessionId, () => { void engine.load() }, isReady)
+          const owned = new ReviewController(scope.remote.businessWorkflows, sessionId, () => { void engine.load() }, isReady,
+            watchRemote(scope.remote, 'Workflow reviews', signal => scope.remote.businessWorkflows.watchConversationReviews(sessionId, signal)))
           controller = owned
           reviews.set(sessionId, owned)
           sessionScope.effect(() => {

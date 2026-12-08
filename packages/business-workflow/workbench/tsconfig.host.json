@@ -55,6 +55,15 @@
       "path": "../../storage/storage-domain"
     },
     {
+      "path": "../../schedule/schedule"
+    },
+    {
+      "path": "../../util/timeout"
+    },
+    {
+      "path": "../../host/webserver"
+    },
+    {
       "path": "../../session-query/session-query"
     },
     {
