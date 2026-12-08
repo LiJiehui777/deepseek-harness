@@ -8,7 +8,9 @@ The [business-workflow package group](../../packages/business-workflow/README.md
 
 [`WorkflowDraft` and `DraftNode`](../../packages/business-workflow/workbench/src/shared/types.ts) describe an acyclic graph. Node ids identify editor data; generated BPMN activity ids identify engine execution. A node names its kind, successor, optional failed-condition successor, input source, output field path, instruction, and review-role description. A condition additionally selects equality, inequality, or existence and a scalar JSON comparison value. `WorkflowInputField` declares a startup field name, description, scalar type (`string`, `number`, or `boolean`), and required flag. A draft has at most 16 fields. The interchange document has `version: 1` and a `draft` object; absent `inputs` means no fields.
 
-TS nodes also accept optional `bindingsJson` for action parameters, `outputSchemaJson` for structured DH analysis, and `outputMappingJson` for explicit End results. The native graph pins these fields. See the [data configuration guide](../../packages/business-workflow/workbench/README.md#data-configuration) for reference syntax and trials.
+Optional draft `layout` holds finite canvas coordinates keyed by node id. Only the execution graph contributes to the TS definition id. Flowable deployment keys omit layout as well.
+
+TS nodes also accept optional `bindingsJson` for action parameters and DH analysis inputs, `outputSchemaJson` for structured DH analysis, and `outputMappingJson` for explicit End results. The native graph pins these fields. See the [data configuration guide](../../packages/business-workflow/workbench/README.md#data-configuration) for reference syntax and trials.
 
 ## Runtime projections
 
@@ -21,7 +23,7 @@ The browser-safe [runtime types](../../packages/business-workflow/workbench/src/
 | `WorkflowTemplate` | Server-owned `id`, `tenantId`, `revision`, `lastVersion`, editable `draftJson`, `updatedAt`, and nullable active `published` snapshot. |
 | `WorkflowPublication` | Monotonic `version`, exact engine `definitionId`, pinned `draftJson`, and `publishedAt`.  New publications also pin action dependencies, read or write effects, and the TS execution graph. |
 | `SaveTemplateRequest` | `id`, `expectedRevision` (zero creates), and editable `draftJson`; conflicts reject. |
-| `TestWorkflowNodeRequest` | Draft JSON, selected node id, and optional sample JSON with startup inputs and upstream outputs. |
+| `TestWorkflowNodeRequest` | A complete or partial draft, selected node id, and optional sample JSON with startup inputs and ancestor outputs. |
 | `TestWorkflowNodeResult` | Selected node id and bounded JSON for its resolved inputs and output. Trials use local operator permissions. |
 | `StartPublishedRequest` | Template `id`, current `version`, delivery `requestId`, and `inputJson`; only declared scalar inputs are accepted. |
 | `WorkflowChoice` | Published `id`, pinned `version`, and display `name`; selector display grants no extra connector permission. |

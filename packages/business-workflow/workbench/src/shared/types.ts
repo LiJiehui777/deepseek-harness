@@ -26,12 +26,16 @@ export interface WorkflowInputField {
   type: 'string' | 'number' | 'boolean'
   required: boolean
 }
+/** Position in the editor canvas coordinate system. */
+export interface WorkflowPosition { x: number; y: number }
+
 export interface WorkflowDraft {
   id: string
   name: string
   description: string
   inputs: WorkflowInputField[]
   nodes: DraftNode[]
+  layout?: Record<string, WorkflowPosition> | undefined
 }
 export type IssueCode = 'start' | 'end' | 'target' | 'cycle' | 'unreachable' | 'source' | 'required' | 'actionParams' | 'dataConfig'
 export interface DraftIssue { code: IssueCode; nodeId: string }

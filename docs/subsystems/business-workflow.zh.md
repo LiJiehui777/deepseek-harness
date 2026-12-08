@@ -8,7 +8,9 @@
 
 [`WorkflowDraft` 与 `DraftNode`](../../packages/business-workflow/workbench/src/shared/types.ts)描述无环图。节点编号标识编辑数据，生成的 BPMN 活动编号标识引擎执行。节点包含类型、后续节点、可选的条件失败出口、输入来源、输出字段路径、说明与审核角色描述。条件额外指定相等、不等或存在性检查，以及用于比较的 JSON 标量。`WorkflowInputField` 声明启动字段名、说明、标量类型（`string`、`number` 或 `boolean`）及必填标记；每个草稿最多 16 个字段。交换文档包含 `version: 1` 和 `draft` 对象；缺少 `inputs` 表示没有字段。
 
-TS 节点还支持用 `bindingsJson` 配置动作参数、用 `outputSchemaJson` 校验 DH 结构化输出，以及用 `outputMappingJson` 映射结束节点结果。这些设置随执行图固定。引用语法与试跑示例见[数据配置说明](../../packages/business-workflow/workbench/README.zh.md#data-configuration)。
+草稿可用 `layout` 记录按节点编号索引的有限数值坐标。TS 定义编号取自执行图，Flowable 部署键也排除布局。
+
+TS 节点还支持用 `bindingsJson` 配置动作参数与 DH 分析输入、用 `outputSchemaJson` 校验 DH 结构化输出，以及用 `outputMappingJson` 映射结束节点结果。这些设置随执行图固定。引用语法与试跑示例见[数据配置说明](../../packages/business-workflow/workbench/README.zh.md#data-configuration)。
 
 ## 运行时投影
 
@@ -21,7 +23,7 @@ TS 节点还支持用 `bindingsJson` 配置动作参数、用 `outputSchemaJson`
 | `WorkflowTemplate` | 服务端持有的 `id`、`tenantId`、`revision`、`lastVersion`、可编辑 `draftJson`、`updatedAt`，以及可为空的当前 `published` 快照。 |
 | `WorkflowPublication` | 单调递增的 `version`、确切引擎 `definitionId`、固定 `draftJson` 及 `publishedAt`。  新发布版本还固定动作依赖、读写属性及 TS 执行图。 |
 | `SaveTemplateRequest` | `id`、`expectedRevision`（零表示新建）及可编辑 `draftJson`；冲突会拒绝。 |
-| `TestWorkflowNodeRequest` | 草稿 JSON、试跑节点编号及可选的启动参数与上游输出样本 JSON。 |
+| `TestWorkflowNodeRequest` | 完整或编排中的草稿、试跑节点编号，以及可选的启动参数与上游输出样本 JSON。 |
 | `TestWorkflowNodeResult` | 试跑节点编号，以及有大小限制的实际输入和输出 JSON。仅供本机操作人使用。 |
 | `StartPublishedRequest` | 模板 `id`、当前 `version`、投递 `requestId` 及 `inputJson`；只接受声明的标量输入。 |
 | `WorkflowChoice` | 已发布的 `id`、固定 `version` 及显示名称 `name`；选择器不增加连接器权限。 |

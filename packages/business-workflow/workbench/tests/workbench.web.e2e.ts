@@ -115,6 +115,7 @@ describe.skipIf(MODE === 'record')('business-workflow: built ZTT composition', (
 
       // Delete only from a copy so the recorded preview keeps its original graph.
       await panel.getByRole('button', { name: '复制流程', exact: true }).click()
+      await panel.getByRole('button', { name: '适应画布', exact: true }).click()
       await panel.getByRole('group', { name: '流程节点画布' }).getByRole('button').filter({ hasText: 'DH 分析数据差异' }).click()
       const inspector = panel.locator('[data-node-inspector]')
       const task = inspector.getByRole('textbox', { name: /任务说明/ })

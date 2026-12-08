@@ -88,7 +88,9 @@ Saved drafts, publication pointers, and conversation bindings use the DH storage
 
 ## Data configuration and single-node tests
 
-In a TypeScript workflow, open **Data configuration** in the selected node's settings. An action can combine literals with references to startup fields and multiple earlier steps. A reference that occupies the entire JSON string preserves its JSON type. A reference inside text inserts a string. For example, the following dynamic parameters use an analysis title, a prior step's first row, and a startup note.
+Drag nodes to move them, or drag a node type from the library to place an unconnected node. Connect an output handle to another node's input. Select a connection and press Delete to remove it, or edit routes in the inspector. **Auto-arrange** lays nodes out by graph depth. The saved layout belongs to the draft and the run still follows its compiled graph.
+
+In a TypeScript workflow, the right-hand inspector exposes action parameters, DH analysis data, and End output mappings. Scalar parameters are generated from the action schema. Use **Insert variable** to choose declared startup inputs or upstream fields from pinned samples, recent tests, or node schemas. Complex data remains editable under **JSON source**. Actions and DH analysis can combine literals with fields from multiple earlier steps. A reference that occupies the entire JSON string preserves its JSON type. A reference inside text inserts a string. For example, the following dynamic parameters use an analysis title, a prior step's first row, and a startup note.
 
 ```json
 {
@@ -99,9 +101,11 @@ In a TypeScript workflow, open **Data configuration** in the selected node's set
 
 Use the node id shown in the editor. Dynamic keys replace matching fixed keys. References must name upstream steps. A reference to data missing on the branch taken stops the step with a field error. Fixed parameters still treat braces as literal text.
 
-For DH analysis, set the **Structured output** JSON Schema. DH asks the model for one JSON value and checks the answer against the same schema subset used by DH tools. Downstream conditions can read fields such as `result.requiresReview`. The optional **Workflow output mapping** on the End node uses the same reference syntax. The mapped value is stored as `result` and returned to a parent workflow.
+For DH analysis, set the **Structured output** JSON Schema. DH checks a JSON value or a single complete JSON code block against the same schema subset used by DH tools. Downstream conditions can read fields such as `result.requiresReview`. The optional **Workflow output mapping** on the End node uses the same reference syntax. The mapped value is stored as `result` and returned to a parent workflow.
 
-For isolated testing, the authenticated local operator can call `businessWorkflows.testNode({ draftJson, nodeId, sampleJson })`. In `sampleJson`, supply startup data under `inputs` and use `nodes` to supply the saved output envelope of each referenced upstream step.
+In **Node test and samples**, enter an input sample and choose **Test this node**. A step can be tested while its successors are still being edited. Pin its output or enter redacted mock JSON manually. Downstream trials use pinned ancestors without executing them again. Samples stay in the active browser editor and are excluded from saved drafts and exports.
+
+The authenticated local operator can call `businessWorkflows.testNode({ draftJson, nodeId, sampleJson })`. In `sampleJson`, supply startup data under `inputs` and use `nodes` to supply the saved output envelope of each referenced upstream step.
 
 ```json
 {

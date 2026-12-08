@@ -26,53 +26,48 @@
 - status: 草稿结构检查通过。实际节点与业务权限由服务端执行检查。
 - complementary:
   - heading "节点库" [level=3]
-  - paragraph: 选择节点后，点击类型插入到它的后面。
+  - paragraph: 点击可插入到选中节点后，也可拖入画布再连接。
   - button "添加系统动作节点": 系统动作
   - button "添加DH 分析节点": DH 分析
   - button "添加条件判断节点": 条件判断
   - button "添加人工确认节点": 人工确认
   - button "添加等待数据节点": 等待数据
-- group "流程节点画布":
-  - button "开始 开始 草稿" [pressed]:
-    - text: 开始
-    - strong: 开始
-    - text: 草稿
-  - button "系统动作 读取 MES 入库数据 MES · 查询订单与入库数据":
-    - text: 系统动作
-    - strong: 读取 MES 入库数据
-    - text: MES · 查询订单与入库数据
-  - button "系统动作 SDCC · 查询维护数据 SDCC · 查询维护数据":
-    - text: 系统动作
-    - strong: SDCC · 查询维护数据
-    - text: SDCC · 查询维护数据
-  - button "DH 分析 DH 分析数据差异 草稿":
-    - text: DH 分析
-    - strong: DH 分析数据差异
-    - text: 草稿
-  - button "人工确认 审核拟修改内容 质量审核人员":
-    - text: 人工确认
-    - strong: 审核拟修改内容
-    - text: 质量审核人员
-  - button "系统动作 同步已审核数据到 EIP SDCC → EIP · 同步已审核数据":
-    - text: 系统动作
-    - strong: 同步已审核数据到 EIP
-    - text: SDCC → EIP · 同步已审核数据
-  - button "等待数据 等待 EIP 数据到达 草稿":
-    - text: 等待数据
-    - strong: 等待 EIP 数据到达
-    - text: 草稿
-  - button "系统动作 核对 EIP 数据 EIP · 核对目标数据":
-    - text: 系统动作
-    - strong: 核对 EIP 数据
-    - text: EIP · 核对目标数据
-  - button "系统动作 回填维护台账 台账 · 回填结果":
-    - text: 系统动作
-    - strong: 回填维护台账
-    - text: 台账 · 回填结果
-  - button "结束 结束 草稿":
-    - text: 结束
-    - strong: 结束
-    - text: 草稿
+- region "流程节点画布":
+  - button "缩小": −
+  - button "放大": +
+  - button "适应画布"
+  - button "自动整理布局"
+  - group "流程节点画布":
+    - application:
+      - img:
+        - group "开始 到 读取 MES 入库数据"
+      - img:
+        - group "读取 MES 入库数据 到 SDCC · 查询维护数据"
+      - img:
+        - group "SDCC · 查询维护数据 到 DH 分析数据差异"
+      - img:
+        - group "DH 分析数据差异 到 审核拟修改内容"
+      - img:
+        - group "审核拟修改内容 到 同步已审核数据到 EIP"
+      - img:
+        - group "同步已审核数据到 EIP 到 等待 EIP 数据到达"
+      - img:
+        - group "等待 EIP 数据到达 到 核对 EIP 数据"
+      - img:
+        - group "核对 EIP 数据 到 回填维护台账"
+      - img:
+        - group "回填维护台账 到 结束"
+      - button "开始 开始" [pressed]
+      - button "系统动作 读取 MES 入库数据 MES · 查询订单与入库数据"
+      - button "系统动作 SDCC · 查询维护数据 SDCC · 查询维护数据"
+      - button "DH 分析 DH 分析数据差异"
+      - button "人工确认 审核拟修改内容 质量审核人员"
+      - button "系统动作 同步已审核数据到 EIP SDCC → EIP · 同步已审核数据"
+      - button "等待数据 等待 EIP 数据到达"
+      - button "系统动作 核对 EIP 数据 EIP · 核对目标数据"
+      - button "系统动作 回填维护台账 台账 · 回填结果"
+      - button "结束 结束"
+      - img
 - complementary "节点设置":
   - text: 节点设置
   - heading "开始" [level=3]

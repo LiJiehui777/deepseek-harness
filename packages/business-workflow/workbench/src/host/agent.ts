@@ -27,11 +27,18 @@ export function analysisOutputSchema(text: string | undefined): JsonSchemaNode |
   }
 }
 
-function analysisResult(answer: string, schema: JsonSchemaNode | undefined): unknown {
+/**
+ * Parse structured analysis returned as JSON or as a single JSON code block.
+ * @param answer - completed assistant text.
+ * @param schema - optional structured output declaration.
+ * @returns the validated result or the original free-text answer.
+ */
+export function analysisResult(answer: string, schema: JsonSchemaNode | undefined): unknown {
   if (schema === undefined) return answer
   if (Buffer.byteLength(answer, 'utf8') > 256 * 1024) throw new Error('WORKFLOW_OUTPUT_TOO_LARGE')
   let value: unknown
-  try { value = JSON.parse(answer) }
+  const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(answer.trim())
+  try { value = JSON.parse(fenced?.[1] ?? answer) }
   catch { throw new Error('WORKFLOW_AGENT_OUTPUT_INVALID') }
   assertWorkflowDataFields(value)
   if (validateJsonSchemaValue(schema, value).length > 0) throw new Error('WORKFLOW_AGENT_OUTPUT_INVALID')

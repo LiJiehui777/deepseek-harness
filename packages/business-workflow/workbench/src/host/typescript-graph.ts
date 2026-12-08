@@ -1,7 +1,7 @@
 /** Compile the current editor format into the versioned, layout-independent execution graph. */
-import { mappingDependencies, workflowGraphSchema } from '@deepseek-ai/dsh-business-workflow-core'
+import { mappingDependencies, workflowGraphSchema, workflowNodeSchema } from '@deepseek-ai/dsh-business-workflow-core'
 import type { WorkflowBinding, WorkflowGraphV2, WorkflowNodeV2, WorkflowSideEffect } from '@deepseek-ai/dsh-business-workflow-core'
-import { upstreamNodeIds, validateDraft } from '../shared/draft.ts'
+import { upstreamNodeIds, upstreamNodes, validateDraft, validateNodeConfig } from '../shared/draft.ts'
 import type { DraftNode, WorkflowDraft } from '../shared/types.ts'
 import { analysisOutputSchema } from './agent.ts'
 
@@ -23,6 +23,7 @@ function convertNode(node: DraftNode, policy?: CompilePolicy): WorkflowNodeV2 {
       ...(node.bindingsJson?.trim() ? { bindingsJson: node.bindingsJson } : {}),
       sideEffect: policy?.actionSideEffect(node.action) }
     case 'agent': return { ...identity, input, kind: 'agent', instruction: node.instruction,
+      ...(node.bindingsJson?.trim() ? { bindingsJson: node.bindingsJson } : {}),
       ...(node.outputSchemaJson?.trim() ? { outputSchemaJson: node.outputSchemaJson } : {}) }
     case 'human': return { ...identity, input, kind: 'human' }
     case 'wait': return { ...identity, input, kind: 'wait' }
@@ -57,17 +58,38 @@ export function compileTypescript(draft: WorkflowDraft, policy?: CompilePolicy):
   }
   const graph = workflowGraphSchema.parse({ schemaVersion: 2, requireHumanBeforeWrite: policy?.requireHumanBeforeWrite,
     nodes: draft.nodes.map(node => convertNode(node, policy)), edges })
-  for (const node of graph.nodes) {
-    if (node.kind === 'agent' && node.outputSchemaJson !== undefined) analysisOutputSchema(node.outputSchemaJson)
-    const mapping = node.kind === 'action' ? node.bindingsJson : node.kind === 'end' ? node.outputMappingJson : undefined
-    if (mapping === undefined) continue
-    const allowed = upstreamNodeIds(draft, node.id)
-    for (const dependency of mappingDependencies(mapping)) {
-      if (!allowed.has(dependency)) throw new Error('WORKFLOW_BINDING_NOT_UPSTREAM')
-    }
-  }
+  for (const node of graph.nodes) assertNodeData(node, upstreamNodeIds(draft, node.id))
   if (policy?.requireHumanBeforeWrite !== false) assertReviewedWrites(graph)
   return graph
+}
+
+function assertNodeData(node: WorkflowNodeV2, allowed: ReadonlySet<string>): void {
+  if (node.kind === 'agent' && node.outputSchemaJson !== undefined) analysisOutputSchema(node.outputSchemaJson)
+  const mapping = node.kind === 'action' || node.kind === 'agent' ? node.bindingsJson
+    : node.kind === 'end' ? node.outputMappingJson : undefined
+  if (mapping === undefined) return
+  for (const dependency of mappingDependencies(mapping)) {
+    if (!allowed.has(dependency)) throw new Error('WORKFLOW_BINDING_NOT_UPSTREAM')
+  }
+}
+
+/**
+ * Compile just the selected trial node and its ancestor references.
+ * @param draft - editor graph, which can have unconnected successors.
+ * @param id - selected node id.
+ * @returns the node and ancestor ids admitted as trial sample keys.
+ */
+export function compileTrialNode(draft: WorkflowDraft, id: string) {
+  const node = draft.nodes.find(value => value.id === id)
+  if (!node) throw new Error('WORKFLOW_ACTIVITY_UNKNOWN')
+  const upstream = upstreamNodes(draft, id)
+  if (upstream.cyclic) throw new Error('WORKFLOW_TRIAL_UPSTREAM_CYCLE')
+  const issues = validateNodeConfig(node, upstream.ids)
+  if (issues.includes('source')) throw new Error('WORKFLOW_BINDING_NOT_UPSTREAM')
+  if (issues.length) throw new Error('WORKFLOW_NODE_DATA_INVALID')
+  const compiled = workflowNodeSchema.parse(convertNode(node))
+  assertNodeData(compiled, upstream.ids)
+  return { node: compiled, upstream: upstream.ids }
 }
 
 function assertReviewedWrites(graph: WorkflowGraphV2): void {

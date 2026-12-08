@@ -26,14 +26,6 @@
 .palette h3 { font-size: 13px; margin: 0 0 12px; }
 .palette p { font-size: 12px; color: var(--dsw-alias-label-caption); line-height: 1.7; }
 .palette > button { width: 100%; margin: 5px 0; justify-content: flex-start; gap: 8px; }
-.canvasScroll { min-width: 0; min-height: 0; overflow: auto; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 14px; background-color: var(--dsw-alias-bg-layer-1); background-image: radial-gradient(var(--dsw-alias-border-l3) 0.7px, transparent 0.7px); background-size: 16px 16px; }
-.canvas { width: 752px; position: relative; min-height: 520px; }
-.edges { position: absolute; inset: 0; color: var(--dsw-alias-label-tertiary); pointer-events: none; }
-.node { position: absolute; display: flex; flex-direction: column; text-align: left; gap: 8px; width: 208px; height: 102px; padding: 12px 14px; border: 0.5px solid var(--dsw-alias-border-l3); background: var(--dsw-alias-bg-layer-2); border-radius: 12px; color: var(--dsw-alias-label-primary); cursor: pointer; font: inherit; }
-.nodeSelected { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: 2px; }
-.nodeKind { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-caption); font-size: 11px; }
-.node strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.node small { font-size: 10px; color: var(--dsw-alias-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .caption { color: var(--dsw-alias-label-caption); font-size: 12px; line-height: 1.6; }
 .feedback { padding: 12px 16px; margin: 12px 0; background: var(--dsw-alias-bg-layer-2); border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 10px; font-size: 13px; line-height: 1.8; }
 .feedback ul { margin: 0; padding-left: 18px; }
@@ -57,22 +49,23 @@
   .palette { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; }
   .palette h3, .palette p { width: 100%; margin: 0; }
   .palette > button { width: auto; margin: 0; }
-  .canvasScroll { grid-column: 1; grid-row: 2; }
+  .editor > [data-workflow-canvas] { grid-column: 1; grid-row: 2; }
   .properties { grid-column: 2; grid-row: 2; }
 }
 @media (max-width: 900px) {
-  .editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 520px minmax(520px, 75vh); height: auto; }
-  .canvasScroll { grid-column: 1; grid-row: 2; }
+  .editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto clamp(350px, 60dvh, 520px) minmax(520px, 75vh); height: auto; }
+  .editor > [data-workflow-canvas] { grid-column: 1; grid-row: 2; }
   .properties { grid-column: 1; grid-row: 3; }
 }
 @media (max-width: 650px) {
   .root { padding: 16px; }
   .header { flex-direction: column; gap: 14px; }
   .notice { flex-direction: column; }
-  .runs { grid-template-columns: 1fr; }
+  .runs { grid-template-columns: minmax(0, 1fr); }
+  .editorHeader > .field { min-width: min(200px, 100%); }
 }
 
-.notice, .flowCard, .palette, .properties, .feedback, .node, .runRow, .field select, .field textarea, .previewBar select { --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2); --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2); }
+.notice, .flowCard, .palette, .properties, .feedback, .runRow, .field select, .field textarea, .previewBar select { --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2); --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2); }
 
 .result { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; font-size: 12px; padding: 12px; background: var(--dsw-alias-bg-layer-2); --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2); --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2); }
 .previewBar > .field { flex: 1; min-width: 220px; }

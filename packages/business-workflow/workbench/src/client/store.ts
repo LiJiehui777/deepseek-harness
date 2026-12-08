@@ -3,16 +3,20 @@ import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { advancePreview, copyDraft, draftNode, createNode, createTemplate, insertNode, removeNode, startPreview, validateDraft } from '../shared/draft.ts'
+import { canConnectWorkflow, setWorkflowPositions, type WorkflowOutlet } from '../shared/layout.ts'
 import { createEngineCheckDraft } from '../shared/engine-check.ts'
 import { parseDraft } from '../shared/draft.ts'
 import type { WorkflowTemplate } from '../shared/runtime.ts'
+import { emptyDebugState, readDebugSample } from '../shared/debug-samples.ts'
+import type { DraftDebugState, NodeTestRecord } from '../shared/debug-samples.ts'
 import type { WorkbenchKey } from './locales.ts'
-import type { DraftIssue, DraftNode, NodeKind, PreviewDecision, PreviewRun, View, WorkflowDraft, WorkflowInputField } from '../shared/types.ts'
+import type { DraftIssue, DraftNode, NodeKind, PreviewDecision, PreviewRun, View, WorkflowDraft, WorkflowInputField, WorkflowPosition } from '../shared/types.ts'
 
 interface State {
   view: View
   drafts: WorkflowDraft[]
   revision: number
+  debug: Record<string, DraftDebugState>
   selectedId: string
   selectedNode: string
   runs: PreviewRun[]
@@ -30,8 +34,14 @@ type Actions = {
   duplicate(draft: State): void
   editDraft(draft: State, patch: Pick<WorkflowDraft, 'name' | 'description'>): void
   editNode(draft: State, patch: Partial<Omit<DraftNode, 'id' | 'kind'>>): void
-  add(draft: State, kind: NodeKind): void
+  add(draft: State, kind: NodeKind, point?: WorkflowPosition): void
+  moveNodes(draft: State, points: Record<string, WorkflowPosition>): void
+  connectNodes(draft: State, source: string, outlet: WorkflowOutlet, target: string): void
   remove(draft: State): void
+  editTestInputs(draft: State, draftId: string, inputsJson: string): void
+  recordNodeTest(draft: State, draftId: string, nodeId: string, result: NodeTestRecord): void
+  pinOutput(draft: State, draftId: string, nodeId: string, output: string): void
+  unpinOutput(draft: State, draftId: string, nodeId: string): void
   validate(draft: State): void
   importDraft(draft: State, value: WorkflowDraft): void
   notice(draft: State, value: State['notice']): void
@@ -105,9 +115,13 @@ export function createWorkbenchStore(t: Translate<WorkbenchKey>): EngineStoreHan
     state.issues = null
     state.notice = null
   }
+  const updateDebug = (state: State, draftId: string, edit: (debug: DraftDebugState) => DraftDebugState): void => {
+    const current = Object.hasOwn(state.debug, draftId) ? state.debug[draftId] : undefined
+    state.debug = { ...state.debug, [draftId]: edit(current ?? emptyDebugState) }
+  }
   return defineStore({
     init: (): State => ({ view: 'flows', revision: 0, drafts: [eip, report, engineSample, wecom, demo], selectedId: eip.id,
-      selectedNode: draftNode(eip).id, runs: [], selectedRun: '', issues: null, notice: null }),
+      selectedNode: draftNode(eip).id, debug: {}, runs: [], selectedRun: '', issues: null, notice: null }),
     actions: {
       openSaved: (d, record) => {
         const value = parseDraft(record.draftJson)
@@ -139,20 +153,50 @@ export function createWorkbenchStore(t: Translate<WorkbenchKey>): EngineStoreHan
       editNode: (d, patch: Partial<Omit<DraftNode, 'id' | 'kind'>>) => {
         replace(d, { ...selected(d), nodes: selected(d).nodes.map(node => node.id === d.selectedNode ? { ...node, ...patch } : node) })
       },
-      add: (d, kind: NodeKind) => {
+      moveNodes: (d, points) => { replace(d, setWorkflowPositions(selected(d), points)) },
+      connectNodes: (d, source, outlet, target) => {
+        const value = selected(d)
+        if (!canConnectWorkflow(value, source, outlet, target)) return
+        replace(d, { ...value, nodes: value.nodes.map(node => node.id === source ? { ...node, [outlet]: target } : node) })
+      },
+      add: (d, kind: NodeKind, point?: WorkflowPosition) => {
         const value = selected(d)
         if (value.nodes.length >= 64 || kind === 'start' || kind === 'end') return
         const node = createNode(randomUUID(), kind, t('newNode', { kind: t(kind === 'action' ? 'kind.action' : kind) }))
         if (kind === 'agent') node.instruction = t('defaultAgent')
         if (kind === 'condition') node.instruction = t('defaultCondition')
         if (kind === 'human') node.role = t('reviewer')
-        const changed = insertNode(value, node, d.selectedNode)
+        const changed = point ? setWorkflowPositions({ ...value, nodes: [...value.nodes, node] }, { [node.id]: point })
+          : insertNode(value, node, d.selectedNode)
         if (changed !== value) { replace(d, changed); d.selectedNode = node.id }
       },
       remove: (d) => {
-        const value = removeNode(selected(d), d.selectedNode)
+        const id = d.selectedNode
+        const before = selected(d)
+        const value = removeNode(before, id)
+        if (value === before) return
+        updateDebug(d, before.id, (debug) => {
+          const pinnedOutputs = Object.fromEntries(Object.entries(debug.pinnedOutputs).filter(([key]) => key !== id))
+          const lastTests = Object.fromEntries(Object.entries(debug.lastTests).filter(([key]) => key !== id))
+          return { ...debug, pinnedOutputs, lastTests }
+        })
         replace(d, value)
         d.selectedNode = draftNode(value).id
+      },
+      editTestInputs: (d, draftId, inputsJson) => { updateDebug(d, draftId, debug => ({ ...debug, inputsJson })) },
+      recordNodeTest: (d, draftId, nodeId, result) => {
+        if (!d.drafts.find(item => item.id === draftId)?.nodes.some(node => node.id === nodeId)) return
+        updateDebug(d, draftId, debug => ({ ...debug, lastTests: { ...debug.lastTests, [nodeId]: result } }))
+      },
+      pinOutput: (d, draftId, nodeId, output) => {
+        const json = JSON.stringify(readDebugSample(output))
+        updateDebug(d, draftId, debug => ({ ...debug, pinnedOutputs: { ...debug.pinnedOutputs, [nodeId]: json } }))
+      },
+      unpinOutput: (d, draftId, nodeId) => {
+        updateDebug(d, draftId, (debug) => {
+          const pinnedOutputs = Object.fromEntries(Object.entries(debug.pinnedOutputs).filter(([key]) => key !== nodeId))
+          return { ...debug, pinnedOutputs }
+        })
       },
       validate: (d) => { d.issues = validateDraft(selected(d)); d.notice = null },
       importDraft: (d, input: WorkflowDraft) => {

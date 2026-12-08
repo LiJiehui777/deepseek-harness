@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { ConfigureWorkflowSubPluginRequest, WorkflowSubPluginView } from '../shared/runtime.ts'
+import type { ConfigureWorkflowSubPluginRequest, TestWorkflowNodeRequest, TestWorkflowNodeResult, WorkflowSubPluginView } from '../shared/runtime.ts'
 import type { EngineHealth, ProcessDetail, ProcessId, ProcessSummary, RetryWorkflowStepOptions, StartProcessRequest, WorkItemId, WorkflowTemplate, SaveTemplateRequest, StartPublishedRequest } from '../shared/runtime.ts'
 
 /** Browser projection of engine reads and one pending operator operation. */
@@ -16,6 +16,7 @@ export interface EngineState {
   runs: ProcessSummary[]
   detail: ProcessDetail | null
   busy: boolean
+  testingNodeId: string | null
   error: string
 }
 /** Plain callbacks and an observable bound by the renderer as useEngine. */
@@ -25,6 +26,7 @@ export interface EngineFace {
   publishTemplate: (id: string, revision: number) => Promise<WorkflowTemplate | undefined>
   unpublishTemplate: (id: string, revision: number) => Promise<WorkflowTemplate | undefined>
   refreshEngine: () => void
+  testNode: (request: TestWorkflowNodeRequest) => Promise<TestWorkflowNodeResult>
   configureSubPlugin: (request: ConfigureWorkflowSubPluginRequest) => void
   startPublishedProcess: (request: StartPublishedRequest) => void
   startProcess: (request: StartProcessRequest) => void
@@ -42,10 +44,11 @@ const unwrap = <T>(result: RemoteResult<T>): T => {
 
 /** Keeps accepted engine data in one store and drains reads before disposal. */
 export class EngineController {
-  private readonly store = createSnapshotStore<EngineState>({ health: null, templates: [], actions: [], subPlugins: [], runs: [], detail: null, busy: false, error: '' })
+  private readonly store = createSnapshotStore<EngineState>({ health: null, templates: [], actions: [], subPlugins: [], runs: [], detail: null, busy: false, testingNodeId: null, error: '' })
   private closed = false
   private pending: Promise<void> | undefined
   private mutation: Promise<void> | undefined
+  private test: Promise<RemoteResult<TestWorkflowNodeResult>> | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private selected: ProcessId | undefined
 
@@ -60,6 +63,7 @@ export class EngineController {
       unpublishTemplate: (id, revision) => this.editCatalog(() => this.api.unpublishTemplate(id, revision)),
       configureSubPlugin: (request) => { void this.editCatalog(() => this.api.configureSubPlugin(request)) },
       refreshEngine: () => { void this.load() },
+      testNode: request => this.runTest(request),
       startPublishedProcess: (request) => { this.perform(() => this.api.startPublished(request)) },
       startProcess: (request) => { this.perform(() => this.api.start(request)) },
       openProcess: (id) => { this.selected = id; void this.load() },
@@ -109,6 +113,18 @@ export class EngineController {
     })
   }
 
+  private async runTest(request: TestWorkflowNodeRequest): Promise<TestWorkflowNodeResult> {
+    if (this.isClosed() || this.test) throw new Error('WORKFLOW_NODE_TEST_UNAVAILABLE')
+    this.store.update((state) => { state.testingNodeId = request.nodeId })
+    try {
+      this.test = this.api.testNode(request)
+      return unwrap(await this.test)
+    } finally {
+      this.test = undefined
+      if (!this.isClosed()) this.store.update((state) => { state.testingNodeId = null })
+    }
+  }
+
   private async editCatalog<T>(operation: () => Promise<RemoteResult<T>>): Promise<T | undefined> {
     if (this.isClosed() || this.mutation) return undefined
     let record: T | undefined
@@ -153,6 +169,6 @@ export class EngineController {
     this.closed = true
     clearTimeout(this.timer)
     await this.pending
-    await this.mutation
+    await Promise.allSettled([this.mutation, this.test])
   }
 }

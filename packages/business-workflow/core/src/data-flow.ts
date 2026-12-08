@@ -129,13 +129,12 @@ function boundedObject(value: JsonObject): JsonObject {
 
 /** Resolve the inputs of an executable node, including an action's explicit parameter object. */
 export function resolveNodeInput(node: InputNode, values: WorkflowValues): unknown {
-  if (node.kind === 'action') {
-    if (node.bindingsJson !== undefined) {
-      const fixed = node.paramsJson === undefined ? {} : mappingObject(node.paramsJson)
-      return boundedObject({ ...fixed, ...evaluateMapping(node.bindingsJson, values) })
-    }
-    if (node.paramsJson !== undefined) return JSON.parse(node.paramsJson) as unknown
+  if ((node.kind === 'action' || node.kind === 'agent') && node.bindingsJson !== undefined) {
+    const dynamic = evaluateMapping(node.bindingsJson, values)
+    if (node.kind === 'agent' || node.paramsJson === undefined) return dynamic
+    return boundedObject({ ...mappingObject(node.paramsJson), ...dynamic })
   }
+  if (node.kind === 'action' && node.paramsJson !== undefined) return JSON.parse(node.paramsJson) as unknown
   return resolveBinding(node.input, values.inputs, id => values.output(id))
 }
 

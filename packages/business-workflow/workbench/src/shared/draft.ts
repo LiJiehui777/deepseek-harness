@@ -1,6 +1,6 @@
 /** Draft editing and bounded, manual simulation with no model or business-system calls. */
 import { parseActionParams, workflowActionId } from './action-params.ts'
-import type { DraftIssue, DraftNode, NodeKind, PreviewDecision, PreviewRun, WorkflowDraft, WorkflowInputField } from './types.ts'
+import type { DraftIssue, DraftNode, NodeKind, PreviewDecision, PreviewRun, WorkflowDraft, WorkflowInputField, WorkflowPosition } from './types.ts'
 
 export const NODE_KINDS: readonly NodeKind[] = ['start', 'action', 'agent', 'condition', 'human', 'wait', 'end']
 
@@ -29,22 +29,57 @@ export function createTemplate(id: string, name: string, description: string, st
 
 /** Return an independent snapshot for import, duplication, and pinned previews. */
 export function copyDraft(draft: WorkflowDraft): WorkflowDraft {
-  return { ...draft, inputs: draft.inputs.map(field => ({ ...field })), nodes: draft.nodes.map(node => ({ ...node })) }
+  return { ...draft, inputs: draft.inputs.map(field => ({ ...field })), nodes: draft.nodes.map(node => ({ ...node })),
+    ...(draft.layout && { layout: Object.fromEntries(Object.entries(draft.layout).map(([id, point]) => [id, { ...point }])) }) }
 }
 
-/** Find the possible upstream nodes without depending on the editor's layout order. */
-export function upstreamNodeIds(draft: { nodes: readonly DraftNode[] }, id: string): Set<string> {
-  const seen = new Set([id])
+/**
+ * Find the ancestors of one node and detect a cycle in that part of the graph.
+ * @param draft - graph containing the target.
+ * @param id - node being configured or tested.
+ * @returns ancestor ids and whether a cycle feeds into the target.
+ */
+export function upstreamNodes(draft: { nodes: readonly DraftNode[] }, id: string): { ids: Set<string>; cyclic: boolean } {
+  const ids = new Set<string>(), visiting = new Set<string>()
+  let cyclic = false
   const visit = (target: string): void => {
+    if (visiting.has(target)) { cyclic = true; return }
+    if (ids.has(target)) return
+    visiting.add(target)
     for (const node of draft.nodes) {
-      if (seen.has(node.id) || (node.next !== target && (node.kind !== 'condition' || node.otherwise !== target))) continue
-      seen.add(node.id)
-      visit(node.id)
+      if (node.kind !== 'end' && (node.next === target || (node.kind === 'condition' && node.otherwise === target))) visit(node.id)
     }
+    visiting.delete(target)
+    ids.add(target)
   }
   visit(id)
-  seen.delete(id)
-  return seen
+  ids.delete(id)
+  return { ids, cyclic }
+}
+
+/** List the possible upstream nodes for an editor field.
+ * @param draft - current graph.
+ * @param id - consuming node id.
+ * @returns ids of the graph's possible data sources for this node.
+ */
+export function upstreamNodeIds(draft: { nodes: readonly DraftNode[] }, id: string): Set<string> {
+  return upstreamNodes(draft, id).ids
+}
+
+/** Validate the configuration of a node without requiring connected successors.
+ * @param node - node under examination.
+ * @param upstream - admitted ancestor ids.
+ * @returns validation issues belonging to this node.
+ */
+export function validateNodeConfig(node: DraftNode, upstream: ReadonlySet<string>): DraftIssue['code'][] {
+  const issues: DraftIssue['code'][] = []
+  if (!node.name.trim() || ((node.kind === 'agent' || node.kind === 'condition') && !node.instruction.trim())
+    || (node.kind === 'human' && !node.role.trim())) issues.push('required')
+  if (node.kind === 'action' && (!workflowActionId.test(node.action) || !validActionParams(node.paramsJson))) issues.push('actionParams')
+  if (!validNodeDataConfig(node)) issues.push('dataConfig')
+  const mapped = node.bindingsJson?.trim() || node.outputMappingJson?.trim()
+  if (!mapped && node.source && (!upstream.has(node.source) || !node.field.trim())) issues.push('source')
+  return issues
 }
 
 /** Check graph structure and upstream bindings without claiming business authorization. */
@@ -57,16 +92,10 @@ export function validateDraft(draft: WorkflowDraft): DraftIssue[] {
   if (!draft.nodes.some(node => node.kind === 'end')) add('end')
   if (!draft.name.trim()) add('required')
   for (const node of draft.nodes) {
-    if (!node.name.trim() || (node.kind === 'agent' && !node.instruction.trim())
-      || (node.kind === 'human' && !node.role.trim())
-      || (node.kind === 'condition' && !node.instruction.trim())) add('required', node.id)
-    if (node.kind === 'action' && (!workflowActionId.test(node.action) || !validActionParams(node.paramsJson))) add('actionParams', node.id)
-    if (!validNodeDataConfig(node)) add('dataConfig', node.id)
+    for (const code of validateNodeConfig(node, upstreamNodeIds(draft, node.id))) add(code, node.id)
     const targets = node.kind === 'end' ? [] : [node.next, ...(node.kind === 'condition' ? [node.otherwise] : [])]
     if (targets.some(target => !nodes.has(target))) add('target', node.id)
     if (node.kind === 'end' && (node.next || node.otherwise)) add('target', node.id)
-    if (node.source && (!nodes.has(node.source) || !upstreamNodeIds(draft, node.id).has(node.source)
-      || node.source === node.id || !node.field.trim())) add('source', node.id)
   }
   const visited = new Set<string>(), active = new Set<string>()
   const visit = (id: string): void => {
@@ -106,7 +135,8 @@ export function insertNode(draft: WorkflowDraft, node: DraftNode, selectedId: st
 export function removeNode(draft: WorkflowDraft, id: string): WorkflowDraft {
   const removed = draft.nodes.find(node => node.id === id)
   if (!removed || removed.kind === 'start' || removed.kind === 'end') return draft
-  return { ...draft, nodes: draft.nodes.filter(node => node.id !== id).map(node => ({
+  const layout = draft.layout && Object.fromEntries(Object.entries(draft.layout).filter(([key]) => key !== id))
+  return { ...draft, ...(layout && { layout }), nodes: draft.nodes.filter(node => node.id !== id).map(node => ({
     ...node, next: node.next === id ? removed.next : node.next,
     otherwise: node.otherwise === id ? removed.next : node.otherwise,
   })) }
@@ -140,16 +170,22 @@ export function advancePreview(run: PreviewRun, decision: PreviewDecision): Prev
 }
 
 const dataFields = [
-  ['bindingsJson', 'action'], ['outputSchemaJson', 'agent'], ['outputMappingJson', 'end'],
-] as const
-type NodeDataConfig = Pick<DraftNode, (typeof dataFields)[number][0]>
+  { field: 'bindingsJson', kinds: ['action', 'agent'] },
+  { field: 'outputSchemaJson', kinds: ['agent'] },
+  { field: 'outputMappingJson', kinds: ['end'] },
+] as const satisfies readonly { field: keyof DraftNode; kinds: readonly NodeKind[] }[]
+type NodeDataConfig = Pick<DraftNode, (typeof dataFields)[number]['field']>
+
+function supportsDataField(kinds: readonly NodeKind[], kind: unknown): boolean {
+  return kinds.some(value => value === kind)
+}
 
 function readNodeData(value: Record<string, unknown>): NodeDataConfig {
   const result: NodeDataConfig = {}
-  for (const [field, kind] of dataFields) {
+  for (const { field, kinds } of dataFields) {
     const text = value[field]
     if (text === undefined) continue
-    if (typeof text !== 'string' || !validActionParams(text) || (text.trim() && value.kind !== kind)) {
+    if (typeof text !== 'string' || !validActionParams(text) || (text.trim() && !supportsDataField(kinds, value.kind))) {
       throw new Error('WORKFLOW_NODE_DATA_INVALID')
     }
     if (text.trim()) result[field] = text
@@ -159,39 +195,66 @@ function readNodeData(value: Record<string, unknown>): NodeDataConfig {
 
 /** Check that a node's optional data configuration can be saved as bounded JSON. */
 export function validNodeDataConfig(node: DraftNode): boolean {
-  return dataFields.every(([field, kind]) => validActionParams(node[field]) && (node.kind === kind || !node[field]?.trim()))
+  return dataFields.every(({ field, kinds }) => validActionParams(node[field])
+    && (supportsDataField(kinds, node.kind) || !node[field]?.trim()))
 }
 
-/** Parse the versioned draft interchange format; imported graphs remain editable even with semantic issues. */
-export function parseDraft(text: string): WorkflowDraft {
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readLayout(value: unknown, ids: ReadonlySet<string>): Record<string, WorkflowPosition> | undefined {
+  if (value === undefined) return undefined
+  if (!object(value)) throw new Error('WORKFLOW_LAYOUT_INVALID')
+  return Object.fromEntries(Object.entries(value).map(([id, position]) => {
+    if (!ids.has(id) || id === '__proto__' || id === 'constructor' || id === 'prototype' || !object(position)) {
+      throw new Error('WORKFLOW_LAYOUT_INVALID')
+    }
+    const { x, y } = position
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new Error('WORKFLOW_LAYOUT_INVALID')
+    }
+    return [id, { x, y }]
+  }))
+}
+
+/**
+ * Read versioned draft data, optionally retaining configuration only for one node trial.
+ * @param text - bounded interchange document.
+ * @param trialNodeId - selected node when parsing a partial draft for isolated execution.
+ * @returns validated draft metadata and nodes needed for the requested operation.
+ */
+export function parseDraft(text: string, trialNodeId?: string): WorkflowDraft {
   if (text.length > 131072) throw new Error('draft-size')
   const input: unknown = JSON.parse(text)
-  const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
   if (!object(input) || input.version !== 1 || !object(input.draft)) throw new Error('draft-format')
   const draft = input.draft
   if (typeof draft.id !== 'string' || !draft.id || typeof draft.name !== 'string'
     || typeof draft.description !== 'string' || !Array.isArray(draft.nodes)
-    || draft.nodes.length < 2 || draft.nodes.length > 64) throw new Error('draft-format')
+    || draft.nodes.length < (trialNodeId === undefined ? 2 : 1) || draft.nodes.length > 64) throw new Error('draft-format')
   const ids = new Set<string>()
   const nodes = draft.nodes.map((value: unknown): DraftNode => {
     if (!object(value) || typeof value.id !== 'string' || !value.id || value.id.length > 128 || ids.has(value.id)
-      || !NODE_KINDS.includes(value.kind as NodeKind) || typeof value.action !== 'string' || !workflowActionId.test(value.action)) throw new Error('draft-node')
+      || !NODE_KINDS.includes(value.kind as NodeKind) || typeof value.action !== 'string'
+      || (trialNodeId === undefined && !workflowActionId.test(value.action))) throw new Error('draft-node')
     const fields = ['name', 'instruction', 'source', 'field', 'role', 'next', 'otherwise'] as const
     for (const key of fields) if (typeof value[key] !== 'string' || value[key].length > 4096) throw new Error('draft-node')
     if ((value.name as string).length > 256) throw new Error('draft-node')
     ids.add(value.id)
     if (value.operator !== undefined && (typeof value.operator !== 'string' || !['eq', 'neq', 'exists'].includes(value.operator))) throw new Error('draft-node')
     if (value.expected !== undefined && (typeof value.expected !== 'string' || value.expected.length > 4096)) throw new Error('draft-node')
-    if (value.paramsJson !== undefined && (typeof value.paramsJson !== 'string' || !validActionParams(value.paramsJson))) {
+    const keepSettings = trialNodeId === undefined || trialNodeId === value.id
+    if (keepSettings && value.paramsJson !== undefined
+      && (typeof value.paramsJson !== 'string' || !validActionParams(value.paramsJson))) {
       throw new Error('WORKFLOW_ACTION_PARAMS_INVALID')
     }
-    return { id: value.id, kind: value.kind as NodeKind, action: value.action, ...readNodeData(value),
-      ...(typeof value.paramsJson === 'string' && value.paramsJson.trim() ? { paramsJson: value.paramsJson } : {}),
+    return { id: value.id, kind: value.kind as NodeKind, action: value.action, ...(keepSettings ? readNodeData(value) : {}),
+      ...(keepSettings && typeof value.paramsJson === 'string' && value.paramsJson.trim() ? { paramsJson: value.paramsJson } : {}),
       operator: (value.operator ?? 'eq') as DraftNode['operator'], expected: (value.expected ?? 'true'),
       name: value.name as string, instruction: value.instruction as string, source: value.source as string,
       field: value.field as string, role: value.role as string, next: value.next as string, otherwise: value.otherwise as string }
   })
-  const fields = draft.inputs ?? []
+  const fields = trialNodeId === undefined ? draft.inputs ?? [] : []
   if (!Array.isArray(fields) || fields.length > 16) throw new Error('draft-inputs')
   const names = new Set<string>()
   const inputs = fields.map((field: unknown): WorkflowInputField => {
@@ -203,7 +266,8 @@ export function parseDraft(text: string): WorkflowDraft {
     return { name: field.name, description: field.description, type: field.type as WorkflowInputField['type'], required: field.required }
   })
   if (draft.id.length > 128 || draft.name.length > 256 || draft.description.length > 4096) throw new Error('draft-format')
-  return { id: draft.id, name: draft.name, description: draft.description, inputs, nodes }
+  const layout = trialNodeId === undefined ? readLayout(draft.layout, ids) : undefined
+  return { id: draft.id, name: draft.name, description: draft.description, inputs, nodes, ...(layout && { layout }) }
 }
 
 /**

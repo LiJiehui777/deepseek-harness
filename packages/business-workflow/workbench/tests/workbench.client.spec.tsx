@@ -5,13 +5,13 @@ import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import * as Browser from '../src/client/index.ts'
 import { WorkbenchPage } from '../src/client/WorkbenchPage.tsx'
 import { createWorkbenchStore } from '../src/client/store.ts'
 import { zh, en, NS } from '../src/client/locales.ts'
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 it('installs and removes both panel registrations with declaration and plugin lifetimes', async () => {
   const ctx = new Context()
@@ -57,6 +57,11 @@ it('installs and removes both panel registrations with declaration and plugin li
 })
 
 it('edits a draft, exposes preview limitations, and opens a simulated human task', async () => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
   const t = ((key: keyof typeof zh, values?: Record<string, unknown>) => {
     let value: string = zh[key]
     for (const [name, replacement] of Object.entries(values ?? {})) value = value.replace(`{${name}}`, String(replacement))
@@ -67,8 +72,9 @@ it('edits a draft, exposes preview limitations, and opens a simulated human task
     const value = useSyncExternalStore(listener => store.subscribe(listener), () => store.getSnapshot(), () => store.getSnapshot())
     const props = { t, actions: store.actions,
       useStore: (selector: (state: typeof value) => unknown) => selector(value), download: () => {},
-      useEngine: (selector: (state: import('../src/client/engine-controller.ts').EngineState) => unknown) => selector({ health: null, templates: [], actions: [], subPlugins: [], runs: [], detail: null, busy: false, error: '' }),
+      useEngine: (selector: (state: import('../src/client/engine-controller.ts').EngineState) => unknown) => selector({ health: null, templates: [], actions: [], subPlugins: [], runs: [], detail: null, busy: false, testingNodeId: null, error: '' }),
       saveTemplate: async () => undefined, publishTemplate: async () => undefined, unpublishTemplate: async () => undefined,
+      testNode: () => Promise.reject(new Error('Missing fixture result')),
       startPublishedProcess: () => {}, refreshEngine: () => {}, startProcess: () => {}, openProcess: () => {},
       configureSubPlugin: () => {}, retryProcess: () => {}, reviewProcess: () => {},
       arriveProcess: () => {}, cancelProcess: () => {},

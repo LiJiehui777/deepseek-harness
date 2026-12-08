@@ -9,11 +9,11 @@ import type { EngineFace } from './engine-controller.ts'
 import { EnginePanel } from './EnginePanel.tsx'
 import { WorkflowSubPluginControls } from './SubPluginPanel.tsx'
 import { NodeInspector } from './NodeInspector.tsx'
-import { actionLabel } from './locales.ts'
-import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflow-core'
+import { emptyDebugState, makeTrialRequest } from '../shared/debug-samples.ts'
+import { WorkflowCanvas, workflowNodeDragType } from './WorkflowCanvas.tsx'
 import { NODE_KINDS, draftNode, parseDraft, serializeDraft, validActionParams, validNodeDataConfig } from '../shared/draft.ts'
 import type { createWorkbenchStore } from './store.ts'
-import type { NodeKind, PreviewRun, WorkflowDraft } from '../shared/types.ts'
+import type { NodeKind, PreviewRun } from '../shared/types.ts'
 import css from './Workbench.module.css'
 
 type Props = PropsStore<ReturnType<typeof createWorkbenchStore>> & PropsLocale<'business-workflow'> & InjectFace<EngineFace> & {
@@ -40,49 +40,6 @@ function Select({ label, value, onChange, children }: {
   return <label className={css.field}><span>{label}</span>
     <select value={value} onChange={(event) => { onChange(event.target.value) }}>{children}</select>
   </label>
-}
-
-function Graph({ draft, selected, choose, t, actions }: {
-  draft: WorkflowDraft
-  selected: string
-  choose: (id: string) => void
-  t: Translator
-  actions: readonly WorkflowActionDescriptor[]
-}) {
-  const position = (index: number) => ({ x: (index % 3) * 244 + 20, y: Math.floor(index / 3) * 152 + 24 })
-  const height = Math.ceil(draft.nodes.length / 3) * 152 + 20
-  return <div className={css.canvasScroll}>
-    <div className={css.canvas} style={{ height }} role="group" aria-label={t('graph')}>
-      <svg className={css.edges} width="752" height={height} aria-hidden="true">
-        <defs><marker id="business-workflow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" /></marker></defs>
-        {draft.nodes.flatMap((node, index) => [node.next, ...(node.kind === 'condition' ? [node.otherwise] : [])].map((id, branch) => {
-          const target = draft.nodes.findIndex(item => item.id === id)
-          if (target < 0) return null
-          const a = position(index), b = position(target)
-          const fromX = a.x + 104, fromY = a.y + 102, toX = b.x + 104, toY = b.y
-          const adjacent = a.y === b.y && b.x === a.x + 244
-          const entryY = a.y === b.y ? b.y + 102 : toY
-          const path = adjacent ? `M${a.x + 208},${a.y + 51} H${b.x}`
-            : `M${fromX},${fromY} V${fromY + (branch ? 12 : 24)} H${toX} V${entryY}`
-          return <g key={`${node.id}-${branch}`}>
-            <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5"
-              strokeDasharray={branch ? '5 4' : undefined} markerEnd="url(#business-workflow-arrow)" />
-            {node.kind === 'condition' && <text x={adjacent ? a.x + 220 : fromX + 8}
-              y={adjacent ? a.y + 43 : fromY + 18} fontSize="11" fill="currentColor">{t(branch ? 'branchNo' : 'branchYes')}</text>}
-          </g>
-        }))}
-      </svg>
-      {draft.nodes.map((node, index) => {
-        const point = position(index)
-        return <button type="button" key={node.id} className={clsx(css.node, selected === node.id && css.nodeSelected)}
-          style={{ left: point.x, top: point.y }} onClick={() => { choose(node.id) }} aria-pressed={selected === node.id}>
-          <span className={css.nodeKind}><WorkflowIcon size={15} />{t(kindKey(node.kind))}</span>
-          <strong>{node.name}</strong>
-          <small>{node.kind === 'action' ? actionLabel(t, node.action, actions.find(action => action.id === node.action)) : node.kind === 'human' ? node.role : t('draft')}</small>
-        </button>
-      })}
-    </div>
-  </div>
 }
 
 function PreviewDetails({ run, actions, t }: { run: PreviewRun; actions: Actions; t: Translator }) {
@@ -122,6 +79,20 @@ export function WorkbenchPage(props: Props) {
   const draftJson = validData ? serializeDraft(draft) : null
   const savedCurrent = saved?.revision === state.revision && saved.draftJson === draftJson
   const node = draftNode(draft, state.selectedNode)
+  const debug = (Object.hasOwn(state.debug, draft.id) ? state.debug[draft.id] : undefined) ?? emptyDebugState
+  const activeStep = engine.detail?.items[0]?.nodeId
+  const activeNodeId = activeStep && (engine.detail?.workflowId ? engine.detail.workflowId === draft.id
+    : draft.nodes.some(node => node.id === activeStep)) ? activeStep : null
+  const trial = async (): Promise<void> => {
+    const testedAt = new Date().toISOString()
+    try {
+      const result = await props.testNode(makeTrialRequest(draft, node, debug))
+      actions.recordNodeTest(draft.id, node.id, { inputJson: result.inputJson, outputJson: result.outputJson, error: '', testedAt })
+    } catch (error) {
+      actions.recordNodeTest(draft.id, node.id, { inputJson: '', outputJson: '',
+        error: error instanceof Error ? error.message : 'WORKFLOW_NODE_TEST_FAILED', testedAt })
+    }
+  }
   const run = state.runs.find(item => item.id === state.selectedRun)
   const tasks = state.runs.filter(item => item.status === 'human')
   const importFile = async (file: File): Promise<void> => {
@@ -211,12 +182,21 @@ export function WorkbenchPage(props: Props) {
       <div className={css.editor}>
         <aside className={css.palette}><h3>{t('library')}</h3><p>{t('addHint')}</p>
           {NODE_KINDS.filter(kind => kind !== 'start' && kind !== 'end').map(kind => <Button key={kind} variant="outline"
-            disabled={node.kind === 'end' || draft.nodes.length >= 64} aria-label={t('addNode', { kind: t(kindKey(kind)) })} onClick={() => { actions.add(kind) }}>
+            disabled={draft.nodes.length >= 64} draggable={draft.nodes.length < 64}
+            onDragStart={(event) => {
+              event.dataTransfer.setData(workflowNodeDragType, kind)
+              event.dataTransfer.effectAllowed = 'copy'
+            }} aria-label={t('addNode', { kind: t(kindKey(kind)) })} onClick={() => { if (node.kind === 'end') actions.add(kind, { x: 0, y: 140 }); else actions.add(kind) }}>
             <WorkflowIcon size={15} />{t(kindKey(kind))}
           </Button>)}
         </aside>
-        <Graph draft={draft} selected={node.id} choose={actions.selectNode} t={t} actions={engine.actions} />
-        <NodeInspector key={node.id} className={css.properties} node={node} nodes={draft.nodes} actionCatalog={engine.actions}
+        <WorkflowCanvas key={draft.id} draft={draft} selected={node.id} choose={actions.selectNode} t={t} actions={engine.actions}
+          pins={debug.pinnedOutputs} activeNodeId={activeNodeId}
+          move={actions.moveNodes} connect={actions.connectNodes} add={actions.add} />
+        <NodeInspector key={draft.id + ':' + node.id} className={css.properties} node={node} draft={draft} actionCatalog={engine.actions}
+          debugControls={{ debug, testingNodeId: engine.testingNodeId, test: trial,
+            editInputs: (json) => { actions.editTestInputs(draft.id, json) },
+            pin: (json) => { actions.pinOutput(draft.id, node.id, json) }, unpin: () => { actions.unpinOutput(draft.id, node.id) } }}
           nativeDataConfig={engine.health?.engine === 'typescript'}
           step={draft.nodes.findIndex(item => item.id === node.id) + 1} t={t} onChange={actions.editNode} onDelete={actions.remove} />
       </div>

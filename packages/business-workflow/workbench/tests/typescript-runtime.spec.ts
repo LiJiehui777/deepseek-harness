@@ -769,3 +769,47 @@ it('passes a child explicit end result to its parent and exposes missing values 
   const [item] = (await host.service.detail(invalid.id)).items
   expect(item?.retryable).toBeUndefined()
 })
+
+it('tests a node on an unfinished draft, while checking ancestor membership and cycles', async ({ onTestFinished }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dh-partial-workflow-'))
+  const host = await openHost(join(dir, 'runtime.sqlite'))
+  onTestFinished(async () => { await host.close(); await rm(dir, { recursive: true, force: true }) })
+  const draft = createTemplate('partial', 'Partial workflow', 'A step with no connected successor', [
+    { kind: 'start', name: 'Start' }, { kind: 'action', name: 'Read A', action: 'core.echo' },
+    { kind: 'action', name: 'Read B', action: 'core.echo' }, { kind: 'action', name: 'Combine', action: 'core.echo' },
+    { kind: 'action', name: 'Unfinished action', action: 'core.echo' },
+  ])
+  const node = draft.nodes[3]!
+  node.next = ''
+  node.bindingsJson = '{"a":"{{nodes.partial-1.result.a}}","b":"{{nodes.partial-2.result.b}}","case":"{{inputs.case}}"}'
+  draft.nodes[4]!.paramsJson = '{will be edited later'
+  const request = () => ({ draftJson: JSON.stringify({ version: 1, draft }), nodeId: node.id,
+    sampleJson: '{"inputs":{"case":"inspection"},"nodes":{"partial-1":{"result":{"a":3}},"partial-2":{"result":{"b":false}}}}' })
+  await expect(host.service.testNode(request())).resolves.toMatchObject({
+    outputJson: '{"result":{"a":3,"b":false,"case":"inspection"}}',
+  })
+  expect(await host.service.list()).toEqual([])
+  node.next = draft.nodes[1]!.id
+  await expect(host.service.testNode(request())).rejects.toThrow('WORKFLOW_TRIAL_UPSTREAM_CYCLE')
+  node.next = ''
+  node.bindingsJson = '{"b":"{{nodes.partial-4.result.b}}"}'
+  await expect(host.service.testNode(request())).rejects.toThrow('WORKFLOW_BINDING_NOT_UPSTREAM')
+})
+
+it('preserves controller graph identity when a saved workflow is republished with new canvas positions', async ({ onTestFinished }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dh-workflow-layout-'))
+  const host = await openHost(join(dir, 'runtime.sqlite'))
+  onTestFinished(async () => { await host.close(); await rm(dir, { recursive: true, force: true }) })
+  const draft = sampleWorkflow('layout-hash', 'core.echo')
+  const first = await publish(host.service, draft)
+  const node = draft.nodes[1]!
+  draft.layout = { [node.id]: { x: 237, y: -42 } }
+  const moved = await publish(host.service, draft, first.revision)
+  expect(parseDraft(moved.draftJson).layout).toEqual(draft.layout)
+  expect(moved.published?.definitionId).toBe(first.published?.definitionId)
+  expect(moved.published?.executionGraphJson).toBe(first.published?.executionGraphJson)
+  const invalid = moved.draftJson.replace('"x": 237', '"x": 1e400')
+  expect(() => parseDraft(invalid)).toThrow('WORKFLOW_LAYOUT_INVALID')
+  const poisoned = moved.draftJson.replace('"layout-hash-1": {', '"__proto__": {')
+  expect(() => parseDraft(poisoned)).toThrow('WORKFLOW_LAYOUT_INVALID')
+})

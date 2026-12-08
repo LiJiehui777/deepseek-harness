@@ -717,7 +717,8 @@ export class BusinessWorkflows extends TypertRemoteService {
   }
 
   private async deploy(draftJson: string): Promise<string> {
-    const draft = parseDraft(draftJson), key = processKey(draftJson)
+    const draft = parseDraft(draftJson)
+    const key = processKey(serializeDraft({ ...draft, layout: undefined }))
     const legacy = new Set(this.actionRegistry.legacyIds())
     if (draft.nodes.some(node => node.kind === 'action' && (node.action.startsWith(subworkflowActionPrefix) || node.paramsJson?.trim() || (!legacy.has(node.action)
       && this.actionRegistry.policy(node.action) !== undefined)))) throw new Error('WORKFLOW_ACTION_REQUIRES_TYPESCRIPT')

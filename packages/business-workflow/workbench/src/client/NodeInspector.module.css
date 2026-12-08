@@ -49,3 +49,45 @@ textarea.control { padding: 10px; font: inherit; line-height: 1.7; resize: verti
 .footer > span { max-width: 180px; color: var(--dsw-alias-label-caption); font-size: 10px; line-height: 1.6; }
 .delete { flex: none; color: var(--dsw-alias-state-error-primary); }
 .delete:disabled { color: var(--dsw-alias-label-dimmed); }
+
+.source { min-width: 0; margin: 8px 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.source > summary { cursor: pointer; }
+.source[open] > summary { margin-bottom: 8px; }
+.parameter { margin-bottom: 12px; }
+.parameterRow { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 6px; }
+.parameterRow > .field { flex: 1 1 130px; margin-bottom: 0; }
+.parameter > .hint { margin-top: 4px; }
+.variable {
+  max-width: 100%;
+  min-width: 0;
+  height: 34px;
+  border-radius: 7px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  padding-inline: 6px;
+  font: inherit;
+  font-size: 11px;
+}
+.nativeSelect { padding-right: 10px; appearance: auto; }
+.mappingRow { display: grid; margin-bottom: 12px; gap: 6px; padding: 6px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l3); }
+.mappingRow > .field { margin: 0; }
+.mappingActions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: space-between; }
+.debugPanel { display: grid; gap: 9px; justify-items: start; }
+.debugPanel > .field, .debugPanel > .source, .pinnedPreview { width: 100%; min-width: 0; margin: 0; }
+.debugPanel pre {
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: 190px;
+  overflow: auto;
+  margin: 4px 0 6px;
+  padding: 8px;
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.debugError { color: var(--dsw-alias-state-error-primary); margin: 0; font-size: 12px; }
+.section .mappingTitle { margin-top: 14px; }

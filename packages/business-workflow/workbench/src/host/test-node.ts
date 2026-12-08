@@ -2,9 +2,9 @@
 import { evaluateMapping, matchesWorkflowCondition, resolveNodeInput, subworkflowActionPrefix } from '@deepseek-ai/dsh-business-workflow-core'
 import type { ExecutableWorkflowNode, WorkflowSideEffect, WorkflowValues } from '@deepseek-ai/dsh-business-workflow-core'
 import { assertWorkflowDataFields } from '../shared/action-params.ts'
-import { parseDraft, upstreamNodeIds } from '../shared/draft.ts'
+import { parseDraft } from '../shared/draft.ts'
 import type { TestWorkflowNodeRequest, TestWorkflowNodeResult } from '../shared/runtime.ts'
-import { compileTypescript } from './typescript-graph.ts'
+import { compileTrialNode } from './typescript-graph.ts'
 
 interface TestOptions {
   signal: AbortSignal
@@ -49,11 +49,9 @@ function encode(value: unknown): string {
 export async function testWorkflowNode(request: TestWorkflowNodeRequest, options: TestOptions): Promise<TestWorkflowNodeResult> {
   const { signal } = options
   signal.throwIfAborted()
-  const draft = parseDraft(request.draftJson)
-  const node = compileTypescript(draft).nodes.find(value => value.id === request.nodeId)
-  if (!node) throw new Error('WORKFLOW_ACTIVITY_UNKNOWN')
+  const { node, upstream } = compileTrialNode(parseDraft(request.draftJson, request.nodeId), request.nodeId)
   if (node.kind === 'start' || node.kind === 'human' || node.kind === 'wait') throw new Error('WORKFLOW_NODE_TEST_UNSUPPORTED')
-  const values = samples(request.sampleJson ?? '{}', upstreamNodeIds(draft, node.id))
+  const values = samples(request.sampleJson ?? '{}', upstream)
   if (node.kind === 'end') {
     if (node.outputMappingJson === undefined) throw new Error('WORKFLOW_NODE_TEST_UNSUPPORTED')
     return { nodeId: node.id, inputJson: 'null', outputJson: encode({ result: evaluateMapping(node.outputMappingJson, values) }) }

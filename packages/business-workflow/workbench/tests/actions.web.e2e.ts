@@ -168,6 +168,7 @@ it.skipIf(MODE === 'record')('shows connected on-demand MCP actions, runs one th
     await page.getByRole('button', { name: '工作流', exact: true }).click()
     const panel = page.locator('[data-business-workflow-view]')
     await panel.locator('[data-saved-workflow="mcp-fixture"]').getByRole('button', { name: '编辑流程', exact: true }).click()
+    await panel.getByRole('button', { name: '适应画布', exact: true }).click()
     await panel.getByRole('button', { name: /加法节点/u }).click()
     const option = panel.locator('option[value="' + action + '"]')
     expect(await option.count()).toBe(0)
@@ -178,8 +179,9 @@ it.skipIf(MODE === 'record')('shows connected on-demand MCP actions, runs one th
       sideEffect: 'write', replayOnRestart: false,
     })
     await panel.getByRole('combobox', { name: '连接器动作', exact: true }).selectOption(action)
-    await panel.getByText('输入字段', { exact: true }).click()
-    expect(await panel.getByText('a', { exact: true }).count()).toBeGreaterThan(0)
+    const parameter = panel.getByRole('textbox', { name: 'a', exact: true })
+    await parameter.fill('2')
+    expect(await parameter.inputValue()).toBe('2')
     draft.nodes[2]!.action = action
     const edited = await businessWorkflows.saveTemplate({
       id: draft.id, draftJson: serializeDraft(draft), expectedRevision: saved.revision,
@@ -197,6 +199,7 @@ it.skipIf(MODE === 'record')('shows connected on-demand MCP actions, runs one th
       ready: false, missingActions: [action],
     })
     await panel.getByRole('button', { name: /人工审核/u }).click()
+    await panel.getByRole('button', { name: '适应画布', exact: true }).click()
     await panel.getByRole('button', { name: /加法节点/u }).click()
     await expect.poll(() => option.filter({ hasText: 'Add Tool' }).count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
@@ -272,6 +275,7 @@ it.skipIf(MODE === 'record')('authors structured analysis in the inspector and u
     await page.getByRole('button', { name: '工作流', exact: true }).click()
     const panel = page.locator('[data-business-workflow-view]')
     await panel.locator('[data-saved-workflow="typed-todos"]').getByRole('button', { name: '编辑流程', exact: true }).click()
+    await panel.getByRole('button', { name: '适应画布', exact: true }).click()
     await panel.getByRole('button', { name: /分类并生成标题/u }).click()
     const inspector = panel.locator('[data-node-inspector]')
     await inspector.getByText('数据配置（TypeScript 引擎）', { exact: true }).click()
