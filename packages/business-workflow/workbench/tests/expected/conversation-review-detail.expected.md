@@ -4,7 +4,7 @@
   - banner:
     - text: 企业微信待办整理
     - heading "确认待办处理建议" [level=3]
-    - paragraph: 实例编号 · {{uuid}}
+    - paragraph: 运行编号 · {{uuid}}
     - text: 执行中
   - paragraph: 流程已在此暂停。审核通过后继续；退回将终止本次流程。
   - heading "本次待审核内容" [level=4]

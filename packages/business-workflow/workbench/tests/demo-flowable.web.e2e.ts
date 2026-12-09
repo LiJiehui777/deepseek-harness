@@ -14,9 +14,9 @@ import type { ProcessId } from '../src/shared/runtime.ts'
 const MODE = webSnapshotMode()
 const prompts = JSON.parse(await readFile(join(import.meta.dirname, 'expected/demo-prompts.expected.json'), 'utf8')) as { zh: string[] }
 const zh = {
-  demoName: '企业微信待办风控演示（模拟）', edit: '编辑流程', saveServer: '保存到服务端', publish: '发布给 DH 使用',
-  engineInputs: '启动参数（JSON 对象）', startPublished: '试运行已发布版本', engineApprove: '审核通过并继续',
-  demoClassify: 'DH 分类与优先级分析', demoFinalReview: '人工确认演示简报', refreshEngine: '刷新引擎状态',
+  demoName: '企业微信待办风控演示（模拟）', edit: '编辑流程', saveServer: '保存草稿', publish: '保存并发布',
+  engineApprove: '审核通过并继续',
+  demoClassify: 'DH 分类与优先级分析', demoFinalReview: '人工确认演示简报', refreshEngine: '刷新记录',
   demoClassifyTask: prompts.zh[0]!, demoBriefTask: prompts.zh[1]!,
 }
 
@@ -62,12 +62,13 @@ describe.each(engines)('simulated WeCom risk review in %s', (engine) => {
       const panel = page.locator('[data-business-workflow-view]')
       const sample = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: zh.demoName, exact: true }) })
       await sample.getByRole('button', { name: zh.edit, exact: true }).click()
-      await panel.getByRole('button', { name: zh.saveServer, exact: true }).click()
       await panel.getByRole('button', { name: zh.publish, exact: true }).click()
       await panel.getByText('已发布 · v1', { exact: true }).waitFor()
-      await panel.getByText('开发调试', { exact: true }).click()
-      await panel.getByLabel(zh.engineInputs).fill('{"scenario":"risk"}')
-      await panel.getByRole('button', { name: zh.startPublished, exact: true }).click()
+      await panel.getByRole('button', { name: '运行', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: '运行', exact: true })
+      expect(await dialog.getByLabel('运行版本', { exact: true }).inputValue()).toBe('1')
+      await dialog.getByLabel('scenario', { exact: true }).fill('risk')
+      await dialog.getByRole('button', { name: '启动运行', exact: true }).click()
       await panel.getByRole('button', { name: zh.engineApprove, exact: true }).waitFor()
       const id = await panel.locator('[data-engine-process]').getAttribute('data-engine-process') as ProcessId
       if (engine === 'typescript') expect(id).toMatch(/^ts-/u)
@@ -76,9 +77,11 @@ describe.each(engines)('simulated WeCom risk review in %s', (engine) => {
       expect(run.results.find(row => row.nodeId === 'wecom-todos-demo-1')?.json).toContain('"simulation":true')
       expect(run.results.some(row => row.nodeId === 'wecom-todos-demo-5')).toBe(false)
       expect(model.calls).toBe(1)
-      await panel.locator('summary').filter({ hasText: '规则判断：是否逾期或缺资料' }).waitFor()
-      await panel.locator('summary').filter({ hasText: zh.demoClassify }).click()
-      const aria = await captureStableAria(page, '[data-business-workflow-view]', scaffold.workspaceCwd)
+      const canvas = panel.locator('[data-workflow-canvas][data-readonly="true"]')
+      await canvas.locator('[data-workflow-node="wecom-todos-demo-3"][data-run-node-status="done"]').waitFor()
+      await canvas.locator('[data-workflow-node="wecom-todos-demo-4"][data-run-node-status="review"]').waitFor()
+      const aria = (await captureStableAria(page, '[data-business-workflow-view]', scaffold.workspaceCwd))
+        .split(id.replace(/^ts-/u, '').slice(0, 6)).join('<run>')
       if (engine === 'flowable') await compareOrRefreshGolden(join(import.meta.dirname, 'expected/demo-risk-review.expected.md'), aria, MODE)
       await panel.getByRole('button', { name: zh.engineApprove, exact: true }).click()
       await expect.poll(async () => (await scaffold.ctx.businessWorkflows.detail(id)).items[0]?.nodeId,

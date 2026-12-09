@@ -56,7 +56,7 @@ export function NodeTestSection({ node, action, controls, t }: {
     try { pin(json); setSampleError(false) }
     catch { setSampleError(true) }
   }
-  return <details className={clsx(css.section, css.dataConfig)} data-node-tests>
+  return <details className={css.dataConfig} data-node-tests>
     <summary>{t('testSection')}</summary>
     <div className={css.debugPanel} aria-busy={loading}>
       {blocked === undefined && <label className={css.field}><span>{t('testInputs')}</span>

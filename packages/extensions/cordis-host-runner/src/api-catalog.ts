@@ -645,6 +645,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'after follow ownership is durable and an idle Agent has been awakened.',
       },
       {
+        signature: '@Remote({ resources: { session: sessionId => sessionId } }) async unfollowFromConversation(sessionId: SessionId, id: ProcessId): Promise<void>',
+        description: 'Dismiss one conversation\'s reminder while the engine keeps running.',
+        parameters: [{ name: 'sessionId', description: 'current local initiating Session.' }, { name: 'id', description: 'owned process to stop following.' }],
+        returns: 'after the follow is absent.',
+      },
+      {
+        signature: '@Remote({ resources: { session: sessionId => sessionId } }) async cancelFromConversation(sessionId: SessionId, id: ProcessId): Promise<ProcessDetail>',
+        description: 'Stop the conversation\'s run and close its reminder without delivering a cancellation notice.',
+        parameters: [{ name: 'sessionId', description: 'current local initiating Session.' }, { name: 'id', description: 'owned process to stop.' }],
+        returns: 'the final engine state.',
+      },
+      {
         signature: '@Remote async conversationReviewDetail(sessionId: SessionId, id: ProcessId, taskId: WorkItemId): Promise<ConversationReviewDetail>',
         description: 'Open a conversation-owned review using its pinned draft and exact node input.',
         parameters: [{ name: 'sessionId', description: 'local initiating Session.' }, { name: 'id', description: 'process opened from that Session\'s review card.' }, { name: 'taskId', description: 'exact task selected; completed tasks never select their successor implicitly.' }],
@@ -679,6 +691,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Withdraw future starts; accepted runs retain their pinned publication.',
         parameters: [{ name: 'id', description: 'saved template identity.' }, { name: 'expectedRevision', description: 'revision the operator reviewed.' }],
         returns: 'committed unpublished template.',
+      },
+      {
+        signature: '@Remote async deleteTemplate(id: string, expectedRevision: number): Promise<void>',
+        description: 'Delete a saved, unpublished workflow after its automation rules have been removed.',
+        parameters: [{ name: 'id', description: 'saved template identity.' }, { name: 'expectedRevision', description: 'revision the operator reviewed.' }],
+        throws: ['for Agent callers, stale revisions, an active publication, or any associated automation rule.'],
       },
       {
         signature: '@Remote async startPublished(request: StartPublishedRequest): Promise<ProcessDetail>',
@@ -5506,6 +5524,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['ToolCompositionError when the scope\'s inclusions already offer another definition with the name.'],
       },
       {
+        signature: 'listGlobalRegistrations(): readonly GlobalToolRegistration[]',
+        description: 'Inspect direct, unscoped tool registrations for Host integrations.',
+        parameters: [],
+        returns: 'current registrations in insertion order, including their Loader origin when available.',
+      },
+      {
+        signature: 'async executeGlobalRegistration(registration: GlobalToolRegistration, input: { callId: ToolCallId arguments: unknown signal: AbortSignal }): Promise<{ result: ToolExecutionResult; dispatched: boolean }>',
+        description: 'Execute one live global registration through the standalone tool pipeline.',
+        parameters: [{ name: 'registration', description: 'the exact registration issued by this service.' }, { name: 'input', description: 'standalone call identity, arguments, and cancellation.' }],
+        returns: 'the canonical result and whether pre-execution permitted dispatch.',
+        throws: ['{ToolNotFoundError} when this registration is no longer owned by the global table.'],
+      },
+      {
         signature: 'include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void',
         description: 'Include another registry\'s entries in the calling scope; they reach roots as registrations do. Each query reads the source for the viewing scope. Descendant scopes inherit the entries, so their restrictions apply; the including scope\'s own restrictions do not.',
         parameters: [{ name: 'registry', description: 'source that keeps ownership of its definitions.' }],
@@ -8952,6 +8983,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GenericResultView',
     declaration: 'export interface GenericResultView {\n    card: \'generic\';\n    title?: string;\n    content?: ContentBlock[];\n}',
+  },
+  {
+    name: 'GlobalToolRegistration',
+    declaration: 'export interface GlobalToolRegistration {\n    readonly definition: Readonly<ToolDefinition>;\n    readonly origin?: ToolRegistrationOrigin;\n}',
   },
   {
     name: 'GoalActivation',
@@ -12706,6 +12741,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolProviderResult {\n    readonly schemas: readonly ToolSchema[];\n    readonly knownNames?: readonly string[];\n}',
   },
   {
+    name: 'ToolRegistrationOrigin',
+    declaration: 'export interface ToolRegistrationOrigin {\n    readonly entryId: string;\n    readonly moduleName: string;\n}',
+  },
+  {
     name: 'ToolRegistry',
     declaration: 'export interface ToolRegistry {\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n}',
   },
@@ -12743,7 +12782,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolsService',
-    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
+    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    listGlobalRegistrations(): readonly GlobalToolRegistration[];\n    async executeGlobalRegistration(registration: GlobalToolRegistration, input: {\n        callId: ToolCallId;\n        arguments: unknown;\n        signal: AbortSignal;\n    }): Promise<{\n        result: ToolExecutionResult;\n        dispatched: boolean;\n    }>;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
   },
   {
     name: 'ToolStep',
@@ -13007,7 +13046,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'View',
-    declaration: 'export type View = \'flows\' | \'editor\' | \'instances\' | \'inbox\' | \'runs\' | \'tasks\' | \'triggers\';',
+    declaration: 'export type View = \'flows\' | \'editor\' | \'instances\' | \'inbox\' | \'triggers\';',
   },
   {
     name: 'ViewerPluginAccess',
@@ -13203,7 +13242,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowActionCategory',
-    declaration: 'export type WorkflowActionCategory = \'builtin\' | \'connector\' | \'mcp\' | \'subworkflow\';',
+    declaration: 'export type WorkflowActionCategory = \'builtin\' | \'connector\' | \'mcp\' | \'plugin\' | \'subworkflow\';',
   },
   {
     name: 'WorkflowActionDescriptor',

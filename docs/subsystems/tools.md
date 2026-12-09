@@ -694,6 +694,21 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 register(tool: ToolDefinition): () => void
 
 /**
+ * Inspect direct, unscoped tool registrations for Host integrations.
+ * @returns current registrations in insertion order, including their Loader origin when available.
+ */
+listGlobalRegistrations(): readonly GlobalToolRegistration[]
+
+/**
+ * Execute one live global registration through the standalone tool pipeline.
+ * @param registration - the exact registration issued by this service.
+ * @param input - standalone call identity, arguments, and cancellation.
+ * @returns the canonical result and whether pre-execution permitted dispatch.
+ * @throws {ToolNotFoundError} when this registration is no longer owned by the global table.
+ */
+async executeGlobalRegistration(registration: GlobalToolRegistration, input: { callId: ToolCallId arguments: unknown signal: AbortSignal }): Promise<{ result: ToolExecutionResult; dispatched: boolean }>
+
+/**
  * Include another registry's entries in the calling scope; they reach roots
  * as registrations do. Each query reads the source for the viewing scope.
  * Descendant scopes inherit the entries, so their restrictions apply; the
@@ -802,7 +817,7 @@ guard(guard: ToolGuard): () => void
 checkGuards(exec: ToolExecution): ToolGuardDenial | undefined
 ```
 
-Types: [ScopeKey](scope.md)
+Types: [ScopeKey](scope.md) · [ToolCallId](core.md)
 
 Source: [`packages/core/tools/src/index.ts`](../../packages/core/tools/src/index.ts)
 

@@ -106,6 +106,58 @@ it('ends waiting after user cancellation and removes follow ownership before any
   } finally { await f.close() }
 })
 
+it('detaches one follow without deleting another owner or tenant record', async () => {
+  const f = await fixture()
+  try {
+    const table = f.domain.table('runs')
+    const runId = f.state.run.id
+    const sibling = brandString<ProcessId>('sibling')
+    await f.follows.attach(f.owner, f.state.run, f.lifetime.signal)
+    await f.follows.attach(f.owner, { ...f.state.run, id: sibling }, f.lifetime.signal)
+    await table.put('other-owner', { runId: 'other-owner', sessionId: 'another-local-owner', tenantId: 'test' })
+    await table.put('other-tenant', { runId: 'other-tenant', sessionId: f.owner, tenantId: 'another-tenant' })
+    await Promise.all([
+      f.follows.detachOne(f.owner, runId), f.follows.detachOne(f.owner, runId),
+      f.follows.detachOne(f.owner, 'other-owner'), f.follows.detachOne(f.owner, 'other-tenant'),
+    ])
+    expect(table.get(runId)).toBeUndefined()
+    expect([...table.entries()].map(([key]) => key).sort()).toEqual(['other-owner', 'other-tenant', sibling])
+    expect(f.state.run.status).toBe('running')
+    expect(f.steer).not.toHaveBeenCalled()
+  } finally { await f.close() }
+})
+
+it('retains the follow on cancellation failure and suppresses notice while cancellation is being confirmed', async () => {
+  const f = await fixture()
+  const stop = Promise.withResolvers<undefined>()
+  try {
+    const id = brandString<ProcessId>('ts-' + 'c'.repeat(64))
+    f.state.run = { ...f.state.run, id }
+    await f.follows.attach(f.owner, f.state.run, f.lifetime.signal)
+    await expect(f.follows.cancelAndDetach(f.owner, id, () => Promise.reject(new Error('engine unavailable'))))
+      .rejects.toThrow('engine unavailable')
+    expect(f.domain.table('runs').get(id)?.sessionId).toBe(f.owner)
+
+    const waiting = agentEvents(f.ctx, f.agent).serial('agent/turn-stopping', { turn: 1, signal: f.lifetime.signal })
+    await vi.waitFor(() => { expect(f.read).toHaveBeenCalledExactlyOnceWith(id) })
+    const canceled = f.follows.cancelAndDetach(f.owner, id, async () => {
+      f.state.run = { ...f.state.run, status: 'canceled', items: [] }
+      f.ctx.emit('domain/changed', { domain: 'business_workflow_runtime', table: 'runs', operation: 'put', key: id, value: null })
+      await stop.promise
+      return f.state.run
+    })
+    await vi.waitFor(() => { expect(f.read).toHaveBeenCalledTimes(2) })
+    expect(f.steer).not.toHaveBeenCalled()
+    expect(f.domain.table('runs').get(id)).toBeDefined()
+    stop.resolve(undefined)
+    expect((await canceled).status).toBe('canceled')
+    await waiting
+    expect(f.steer).not.toHaveBeenCalled()
+    expect(f.flush).not.toHaveBeenCalled()
+    expect(f.domain.table('runs').get(id)).toBeUndefined()
+  } finally { stop.resolve(undefined); await f.close() }
+})
+
 it('keeps waiting through an outage, but lets queued user input reach the loop', async () => {
   const f = await fixture()
   try {

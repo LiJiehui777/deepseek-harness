@@ -1,6 +1,8 @@
 /** Browser-safe control-flow contracts shared by the editor and execution compiler. */
 import { z } from 'zod'
 
+export { resolveBinding, resolveNodeInput } from './data-flow.ts'
+
 /** Identifier shared by executable nodes and editor references. */
 export const workflowNodeIdSchema = z.string().min(1).max(128)
 const path = z.array(z.string())
@@ -16,10 +18,10 @@ export const conditionOperators = ['eq', 'neq', 'exists', 'not_exists', 'gt', 'g
 export const conditionOperatorSchema = z.enum(conditionOperators)
 /** Comparison selected for one condition rule. */
 export type WorkflowConditionOperator = z.infer<typeof conditionOperatorSchema>
-const conditionScalar = z.union([z.string().max(1024), z.number().finite(), z.boolean(), z.null()])
+const conditionScalar = z.union([z.string().max(1024), z.number(), z.boolean(), z.null()])
 /** Bounded right operand for a comparison. */
 export const conditionValueSchema = z.union([
-  conditionScalar, z.array(z.union([z.string().max(256), z.number().finite(), z.boolean()])).max(64),
+  conditionScalar, z.array(z.union([z.string().max(256), z.number(), z.boolean()])).max(64),
 ])
 /** One typed test over an admitted binding. */
 export const conditionRuleSchema = z.object({
@@ -46,7 +48,7 @@ export const humanReviewSchema = z.object({
 }).strict()
 /** Bounded data submitted for an active approval receipt. */
 export const workflowReviewDecisionSchema = z.object({ comment: z.string().max(4096).optional(),
-  fields: z.record(z.string(), z.union([z.string().max(4096), z.number().finite(), z.boolean()])).optional(),
+  fields: z.record(z.string(), z.union([z.string().max(4096), z.number(), z.boolean()])).optional(),
 }).strict()
 /** Operator comment and typed form submissions. */
 export type WorkflowReviewDecision = z.infer<typeof workflowReviewDecisionSchema>

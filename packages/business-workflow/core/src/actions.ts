@@ -1,7 +1,7 @@
 /** Browser-safe workflow action metadata. */
 
 export type WorkflowSideEffect = 'read' | 'write'
-export type WorkflowActionCategory = 'builtin' | 'connector' | 'mcp' | 'subworkflow'
+export type WorkflowActionCategory = 'builtin' | 'connector' | 'mcp' | 'plugin' | 'subworkflow'
 export type WorkflowActionText = { readonly zh: string; readonly en: string }
 
 /** Serializable action metadata. Host handlers and accounts are never included. */

@@ -1,36 +1,42 @@
-.panel { display: grid; gap: 12px; min-width: 0; }
+.panel { display: grid; gap: 16px; min-width: 0; font-size: 13px; line-height: 20px; }
 .header, .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .header { justify-content: space-between; }
-.header h2, .header h3 { margin: 0; font-weight: 500; }
-.header h2 { font-size: 17px; }
-.header h3 { font-size: 15px; }
-.caption, .notice { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }
+.header h2, .header h3 { margin: 0; font-size: 14px; font-weight: 500; line-height: 20px; }
+.caption, .notice { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }
 .notice { color: var(--dsw-alias-state-error-primary); }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
 .card, .form {
   min-width: 0;
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: 12px;
-  padding: 15px;
-  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  padding: 16px 18px;
+  background: var(--dsw-alias-settings-card-fill);
 }
 .card > .caption { margin-top: 7px; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; margin-bottom: 14px; }
-.fields > label { display: grid; gap: 5px; min-width: 0; font-size: 12px; }
+.fields > label { display: grid; gap: 5px; min-width: 0; font-size: 12px; line-height: 18px; }
 .fields label > span, .facts dt { color: var(--dsw-alias-label-secondary); }
 .fields select, .fields textarea {
   width: 100%;
-  min-height: 34px;
+  min-height: 32px;
   box-sizing: border-box;
   padding: 6px 8px;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-layer-1);
   border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: 7px;
+  border-radius: var(--dsw-radius-sm);
   font: inherit;
+  font-size: 13px;
+  line-height: 20px;
 }
 .wide, .weekdays { grid-column: 1 / -1; }
-.weekdays { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; border: 0; padding: 0; font-size: 12px; }
-.weekdays label, .controls label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; }
-.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; font-size: 12px; }
+.weekdays { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; border: 0; padding: 0; font-size: 12px; line-height: 18px; }
+.weekdays label, .controls label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; line-height: 18px; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; font-size: 12px; line-height: 18px; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.fields input { font-size: 13px; line-height: 20px; }
+
+@media (pointer: coarse) {
+  .panel :is(input, select, textarea) { font-size: 16px; line-height: 22px; }
+}

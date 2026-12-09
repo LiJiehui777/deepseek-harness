@@ -147,6 +147,20 @@ Route each authorized request to the engine that owns its publication or instanc
  */
 @Remote async followFromConversation(sessionId: SessionId, id: ProcessId): Promise<void>
 
+/** Dismiss one conversation's reminder while the engine keeps running.
+ * @param sessionId - current local initiating Session.
+ * @param id - owned process to stop following.
+ * @returns after the follow is absent.
+ */
+@Remote({ resources: { session: sessionId => sessionId } }) async unfollowFromConversation(sessionId: SessionId, id: ProcessId): Promise<void>
+
+/** Stop the conversation's run and close its reminder without delivering a cancellation notice.
+ * @param sessionId - current local initiating Session.
+ * @param id - owned process to stop.
+ * @returns the final engine state.
+ */
+@Remote({ resources: { session: sessionId => sessionId } }) async cancelFromConversation(sessionId: SessionId, id: ProcessId): Promise<ProcessDetail>
+
 /** Open a conversation-owned review using its pinned draft and exact node input.
  * @param sessionId - local initiating Session.
  * @param id - process opened from that Session's review card.
@@ -189,6 +203,13 @@ Route each authorized request to the engine that owns its publication or instanc
  * @returns committed unpublished template.
  */
 @Remote async unpublishTemplate(id: string, expectedRevision: number): Promise<WorkflowTemplate>
+
+/** Delete a saved, unpublished workflow after its automation rules have been removed.
+ * @param id - saved template identity.
+ * @param expectedRevision - revision the operator reviewed.
+ * @throws for Agent callers, stale revisions, an active publication, or any associated automation rule.
+ */
+@Remote async deleteTemplate(id: string, expectedRevision: number): Promise<void>
 
 /** Start the current published version from the authenticated workbench.
  * @param request - exact version, validated inputs, and delivery key.

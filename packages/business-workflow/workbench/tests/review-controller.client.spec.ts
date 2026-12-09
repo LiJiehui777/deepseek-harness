@@ -3,7 +3,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ReviewController } from '../src/client/review-controller.ts'
-import type { ConversationReviewDetail, ConversationReviewTask, ProcessId, WorkItemId } from '../src/shared/runtime.ts'
+import type { WatchFactory } from '../src/client/remote-watch.ts'
+import type { ConversationReviewDetail, ConversationReviews, ConversationReviewTask, ProcessId, WorkItemId } from '../src/shared/runtime.ts'
 
 const owner = brandString<SessionId>('review-owner')
 const task: ConversationReviewTask = { processId: brandString<ProcessId>('process'), taskId: brandString<WorkItemId>('task'), name: 'Review' }
@@ -131,6 +132,54 @@ it('reads progress only after inspection, retains evidence on failure, and stops
     await controller.load()
     expect(readProgress).toHaveBeenCalledTimes(count)
   } finally { await controller.dispose() }
+})
+
+it.each(['unfollow', 'cancel'] as const)('reconciles a confirmed %s and keeps a failed action visible in progress', async (action) => {
+  const sibling = brandString<ProcessId>('sibling-process')
+  const before: ConversationReviews = {
+    items: [task, { ...next, processId: sibling }], total: 2, refreshIntervalMs: 1000, error: '',
+    following: [task.processId, sibling].map(processId => ({ processId, name: 'Waiting workflow', phase: 'wait',
+      step: 'Wait', previousStep: 'Start', stepKind: 'wait', simulated: false })),
+  }
+  let inbox = before
+  const completed = Promise.withResolvers<undefined>()
+  const commit = vi.fn()
+  const watch = vi.fn<WatchFactory<ConversationReviews>>(() => ({ dispose: async () => {} }))
+  const change = vi.fn().mockRejectedValueOnce(new Error('response unavailable')).mockImplementationOnce(async () => {
+    await completed.promise
+    inbox = { ...before, following: before.following.slice(1),
+      ...(action === 'cancel' && { items: before.items.slice(1), total: 1 }) }
+    return ok(action === 'cancel' ? { ...detail().process, status: 'canceled' as const } : undefined)
+  })
+  const controller = new ReviewController({
+    conversationReviews: async () => ok(inbox), conversationProcessDetail: async () => ok(detail().process),
+    [action === 'cancel' ? 'cancelFromConversation' : 'unfollowFromConversation']: change,
+  } as never, owner, commit, () => true, watch)
+  const face = controller.face(), source = face.hooks.workflowReviews
+  const operate = action === 'cancel' ? face.cancelProcess : face.unfollowProcess
+  try {
+    controller.syncReadiness()
+    const receive = watch.mock.calls[0]![0]
+    await receive(before)
+    face.openProgress(task.processId)
+    await controller.load()
+    operate(task.processId)
+    await controller.load()
+    expect(source.getSnapshot().progress?.id).toBe(task.processId)
+    expect(source.getSnapshot().processActionError).toEqual({ id: task.processId, action })
+    expect(source.getSnapshot().inbox).toEqual(before)
+    expect(commit).not.toHaveBeenCalled()
+
+    operate(task.processId)
+    operate(sibling)
+    expect(source.getSnapshot().busy).toBe(true)
+    const staleFrame = receive(before)
+    completed.resolve(undefined)
+    await staleFrame
+    expect(change.mock.calls).toEqual([[owner, task.processId], [owner, task.processId]])
+    expect(source.getSnapshot()).toMatchObject({ busy: false, progress: null, processActionError: null, inbox })
+    expect(commit).toHaveBeenCalledTimes(action === 'cancel' ? 1 : 0)
+  } finally { completed.resolve(undefined); await controller.dispose() }
 })
 
 it('discards a progress response after selection replacement and drains a closed in-flight read', async () => {

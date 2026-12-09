@@ -125,10 +125,12 @@ export class WorkflowSubPluginHost {
         try {
           const graph = workflowGraphSchema.parse(JSON.parse(current.publication.executionGraphJson) as unknown)
           for (const node of graph.nodes) {
-            if (node.kind !== 'action') continue
-            const child = nested.get(node.action)
-            const effect = child ? this.effect(child) : this.ctx.workflowActions.policy(node.action)?.sideEffect
-            if (effect && effect !== (node.sideEffect ?? 'read')) unavailable.add(node.action)
+            if (node.kind !== 'action' && (node.kind !== 'foreach' || node.bodyKind !== 'action')) continue
+            const action = node.action
+            if (!action) continue
+            const child = nested.get(action)
+            const effect = child ? this.effect(child) : this.ctx.workflowActions.policy(action)?.sideEffect
+            if (effect && effect !== (node.sideEffect ?? 'read')) unavailable.add(action)
           }
         } catch {
           unavailable.add(current.settings.workflowId)
@@ -187,6 +189,11 @@ export class WorkflowSubPluginHost {
     await this.entries.put(configured.workflowId, configured)
     await this.reconcile()
     return this.view({ ...definition, settings: configured })
+  }
+
+  /** Remove stored settings for a deleted template in this deployment. */
+  async remove(id: string): Promise<void> {
+    if (this.entries.get(id)?.tenantId === this.options.tenantId) await this.entries.delete(id)
   }
 
   /**

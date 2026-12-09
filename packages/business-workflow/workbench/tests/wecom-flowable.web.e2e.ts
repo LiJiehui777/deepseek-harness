@@ -13,6 +13,7 @@ import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchCons
 import { baseUrl, clearWorkflowTenant, engines, password, workflowOverlay } from './workflow-web-overlay.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ProcessId } from '../src/shared/runtime.ts'
+import { createTemplate, serializeDraft } from '../src/shared/draft.ts'
 import type {} from '@deepseek-ai/dsh-cli-account'
 
 const MODE = webSnapshotMode()
@@ -102,11 +103,9 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
       await page.goto(scaffold.authenticatedUrl)
       await page.getByRole('button', { name: '工作流', exact: true }).click()
       const panel = page.locator('[data-business-workflow-view]')
-      await panel.getByText(engine === 'typescript' ? 'TS 引擎已就绪' : 'Flowable 8.0.0 已连接', { exact: true }).waitFor()
       const card = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: '企业微信待办整理', exact: true }) })
       await card.getByRole('button', { name: '编辑流程', exact: true }).click()
-      await panel.getByRole('button', { name: '保存到服务端', exact: true }).click()
-      await panel.getByRole('button', { name: '发布给 DH 使用', exact: true }).click()
+      await panel.getByRole('button', { name: '保存并发布', exact: true }).click()
       await panel.getByText('已发布 · v1', { exact: true }).waitFor()
       await page.reload()
       await page.getByRole('button', { name: '工作流', exact: true }).click()
@@ -157,6 +156,7 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
       await expect.poll(() => model.chatCalls).toBe(2)
       const reviews = page.locator('[data-conversation-reviews]')
       await reviews.getByRole('heading', { name: '正在分析', exact: true }).waitFor({ timeout: 30000 })
+      await reviews.getByRole('listitem').filter({ hasText: '读取企业微信待办' }).waitFor()
       expect(await reviews.getByRole('button', { name: '查看并审核', exact: true }).count()).toBe(0)
       expect(await reviews.getByText('等待期间不调用模型', { exact: true }).count()).toBe(0)
       const runningAria = await captureStableAria(page, '[data-conversation-reviews]', scaffold.workspaceCwd)
@@ -172,7 +172,7 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
       await progressDialog.getByText('DH 整理待办和建议', { exact: true }).waitFor()
       expect(await progressDialog.getByRole('button', { name: '审核通过并继续', exact: true }).count()).toBe(0)
       await progressDialog.getByText('运行信息', { exact: true }).click()
-      const progressAria = await captureStableAria(page, '[data-conversation-progress-detail]', scaffold.workspaceCwd)
+      const progressAria = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
       await compareOrRefreshGolden(join(import.meta.dirname, 'expected/conversation-progress.expected.md'), normalizeRunId(progressAria), MODE)
       await progressDialog.getByRole('button', { name: '关闭执行详情', exact: true }).last().click()
       await page.setViewportSize({ width: 390, height: 844 })
@@ -202,6 +202,8 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
       expect(await workflowGroup.getByRole('button', { name: '查看并审核', exact: true }).isVisible()).toBe(true)
       await workflowGroup.getByRole('button', { name: '更多操作', exact: true }).click()
       await page.getByRole('menuitem', { name: '刷新状态', exact: true }).waitFor()
+      expect(await page.getByRole('menuitem', { name: '仅收起提醒', exact: true }).count()).toBe(0)
+      expect(await page.getByRole('menuitem', { name: '停止并关闭', exact: true }).isVisible()).toBe(true)
       const menuBounds = await page.getByRole('menu').boundingBox()
       expect(menuBounds && menuBounds.x >= 0 && menuBounds.x + menuBounds.width <= 390).toBe(true)
       await page.keyboard.press('Escape')
@@ -223,7 +225,7 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
       await compareOrRefreshGolden(join(import.meta.dirname, 'expected/conversation-review-detail.expected.md'), normalizeRunId(reviewDetailAria), MODE)
       await reviewDialog.getByRole('button', { name: '关闭审核详情', exact: true }).click()
       await page.getByRole('button', { name: '工作流', exact: true }).click()
-      await panel.getByRole('button', { name: '引擎实例', exact: true }).click()
+      await panel.getByRole('tab', { name: '运行记录', exact: true }).click()
       await panel.getByRole('button', { name: '审核通过并继续', exact: true }).waitFor({ timeout: 30000 })
       const id = await panel.locator('[data-engine-process]').getAttribute('data-engine-process') as ProcessId
       if (engine === 'typescript') expect(id).toMatch(/^ts-/u)
@@ -283,15 +285,33 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
           .rejects.toThrow('WORKFLOW_PROCESS_NOT_OWNED_BY_CONVERSATION')
         await expect(scaffold.ctx.businessWorkflows.reviewFromConversation(localFork.agent.id, id, run.items[0]!.id, true))
           .rejects.toThrow('WORKFLOW_PROCESS_NOT_OWNED_BY_CONVERSATION')
+        for (const operation of ['unfollowFromConversation', 'cancelFromConversation'] as const) {
+          await expect(scaffold.ctx.businessWorkflows[operation](localFork.agent.id, id))
+            .rejects.toThrow('WORKFLOW_PROCESS_NOT_OWNED_BY_CONVERSATION')
+          await expect(scaffold.ctx.businessWorkflows[operation](fork.agent.id, id)).rejects.toThrow('WORKFLOW_LOCAL_CONVERSATION_REQUIRED')
+        }
         expect((await call('business_workflow_cancel', { runId: id }, 'foreign-cancel', localFork.agent)).isError).toBe(true)
         expect((await call('business_workflow_start', { workflowId: 'wecom-todos', version: 1, inputs: {} }, 'remote-fork-start', fork.agent)).isError).toBe(true)
       } finally { await localFork.dispose(); await fork.dispose() }
       // Chat tools have no approval entry point; native review remains current.
       expect(scaffold.ctx.tools.get('business_workflow_approve')).toBeUndefined()
       expect((await scaffold.ctx.businessWorkflows.detail(id)).items.map(item => item.kind)).toEqual(['human'])
-      await panel.locator('summary').filter({ hasText: 'DH 整理待办和建议' }).click()
-      const aria = (await captureStableAria(page, '[data-business-workflow-view]', scaffold.workspaceCwd)).split(run.ownerSessionId).join('<session-id>')
-      if (engine === 'flowable') await compareOrRefreshGolden(join(import.meta.dirname, 'expected/wecom-human.expected.md'), aria, MODE)
+      const flow = panel.locator('[data-workflow-canvas]')
+      await flow.getByRole('button', { name: '适应画布', exact: true }).click()
+      await flow.locator('[data-workflow-node="wecom-todos-2"]').getByRole('button').click()
+      expect(await panel.locator('[data-run-output]').textContent()).toContain(summary)
+      await flow.getByRole('button', { name: '适应画布', exact: true }).click()
+      await flow.locator('[data-workflow-node="wecom-todos-3"]').getByRole('button').click()
+      await flow.getByLabel(/确认待办处理建议 到 结束/u).waitFor({ state: 'attached' })
+      if (engine === 'flowable') {
+        let aria = ''
+        await expect.poll(async () => {
+          aria = await captureStableAria(page, '[data-business-workflow-view]', scaffold.workspaceCwd)
+          return [...aria.matchAll(/img "[^"\n]+ 到 [^"\n]+"/gu)].length
+        }, { message: 'The process diagram exposes its four workflow edges' }).toBe(4)
+        const normalized = aria.split(run.ownerSessionId).join('<session-id>').split(id.slice(0, 6)).join('<run>')
+        await compareOrRefreshGolden(join(import.meta.dirname, 'expected/wecom-human.expected.md'), normalized, MODE)
+      }
       const screenshots = process.env.DSH_WORKFLOW_SCREENSHOT_DIR
       if (screenshots) {
         await mkdir(screenshots, { recursive: true })
@@ -300,10 +320,10 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
       await page.getByRole('treeitem').filter({ hasText: '帮我整理待办' }).first().click()
       expect(await page.getByRole('button', { name: '选择工作流：企业微信待办整理 · v1', exact: true }).isDisabled()).toBe(true)
       expect(model.chatCalls).toBe(2)
+      await reviews.getByRole('button', { name: '更多操作', exact: true }).first().click()
       const inboxOutage = vi.spyOn(scaffold.ctx.businessWorkflows, 'conversationReviews')
-        .mockResolvedValue({ refreshIntervalMs: 60_000, following: [], items: [], total: 0, error: 'FLOWABLE_UNAVAILABLE' })
+        .mockRejectedValue(new Error('FLOWABLE_UNAVAILABLE'))
       try {
-        await reviews.getByRole('button', { name: '更多操作', exact: true }).first().click()
         await page.getByRole('menuitem', { name: '刷新状态', exact: true }).click()
         await reviews.getByRole('alert').filter({ hasText: '暂时无法读取待审核状态，请刷新重试。' }).waitFor()
       } finally { inboxOutage.mockRestore() }
@@ -329,7 +349,7 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
       await reviews.waitFor({ state: 'hidden' })
       await expect(scaffold.ctx.businessWorkflows.reviewFromConversation(owner.id, id, reviewedTask, true)).rejects.toThrow('CURRENT_HUMAN_TASK_REQUIRED')
       await page.getByRole('button', { name: '工作流', exact: true }).click()
-      await panel.locator('[data-engine-process]').getByText('已完成', { exact: true }).waitFor()
+      await panel.locator('[data-engine-process][data-run-status="completed"]').waitFor()
       run = await scaffold.ctx.businessWorkflows.detail(id)
       expect(run.completed).toContain('wecom-todos-4')
       await owner.whenIdle()
@@ -384,6 +404,63 @@ describe.each(engines)('WeCom → DH → %s review', (engine) => {
       await reviewDialog.getByText('此审核任务已处理或流程已终止。当前详情不会自动切换到下一项审核。', { exact: true }).waitFor()
       expect(await reviewDialog.getByRole('button', { name: '审核通过并继续', exact: true }).count()).toBe(0)
       await reviewDialog.getByRole('button', { name: '关闭审核详情', exact: true }).last().click()
+      const { businessWorkflows } = scaffold.ctx
+      await Promise.all([
+        businessWorkflows.unfollowFromConversation(owner.id, brandString<ProcessId>(secondId)),
+        businessWorkflows.unfollowFromConversation(owner.id, thirdId),
+      ])
+      await reviews.waitFor({ state: 'hidden' })
+      await owner.whenIdle()
+      const previousChatCalls = model.chatCalls
+      const waitDraft = createTemplate('conversation-wait', '等待回执演示', '等待回执以验证会话提醒操作', [
+        { kind: 'start', name: '开始' }, { kind: 'wait', name: '等待回执' }, { kind: 'end', name: '结束' },
+      ])
+      const waitingTemplate = await businessWorkflows.saveTemplate({
+        id: waitDraft.id, draftJson: serializeDraft(waitDraft), expectedRevision: 0,
+      })
+      await businessWorkflows.publishTemplate(waitDraft.id, waitingTemplate.revision)
+      await page.getByRole('button', { name: '选择工作流：企业微信待办整理 · v2', exact: true }).click()
+      await page.getByRole('menuitem', { name: '等待回执演示 · v1', exact: true }).click()
+      await page.getByRole('button', { name: '选择工作流：等待回执演示 · v1', exact: true }).waitFor()
+      const startWait = async (key: string): Promise<ProcessId> => {
+        const result = await call('business_workflow_start', { workflowId: waitDraft.id, version: 1, inputs: {} }, key)
+        expect(result.isError, JSON.stringify(result.value)).toBe(false)
+        return (result.value as { runId: ProcessId }).runId
+      }
+      const [dismissedId, stoppedId] = await Promise.all([startWait('dismiss-wait'), startWait('stop-wait')])
+      const dismissed = reviews.locator('[data-follow-process="' + dismissedId + '"]')
+      const stopped = reviews.locator('[data-follow-process="' + stoppedId + '"]')
+      await dismissed.getByRole('button', { name: '更多操作', exact: true }).click()
+      await page.getByRole('menuitem', { name: '仅收起提醒', exact: true }).click()
+      await dismissed.waitFor({ state: 'hidden' })
+      expect((await businessWorkflows.detail(dismissedId)).status).toBe('running')
+      await stopped.getByRole('button', { name: '查看进度', exact: true }).click()
+      const stopButton = progressDialog.getByRole('button', { name: '停止并关闭', exact: true })
+      const dismissButton = progressDialog.getByRole('button', { name: '仅收起提醒', exact: true })
+      await dismissButton.waitFor()
+      await page.setViewportSize({ width: 390, height: 844 })
+      if (engine === 'flowable') {
+        await page.emulateMedia({ colorScheme: 'dark' })
+        await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(true)
+      }
+      expect(await progressDialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+      if (screenshots) await progressDialog.screenshot({ path: join(screenshots, engine + '-conversation-close.png') })
+      const failedStop = vi.spyOn(businessWorkflows, 'cancelFromConversation')
+        .mockRejectedValueOnce(new Error('fixture stop response unavailable'))
+      try {
+        await stopButton.click()
+        await progressDialog.getByRole('alert').filter({ hasText: '暂时无法确认流程已停止' }).waitFor()
+        expect((await businessWorkflows.detail(stoppedId)).status).toBe('running')
+        expect(failedStop).toHaveBeenCalledExactlyOnceWith(owner.id, stoppedId)
+      } finally { failedStop.mockRestore() }
+      await stopButton.click()
+      await progressDialog.waitFor({ state: 'hidden' })
+      await stopped.waitFor({ state: 'hidden' })
+      expect((await businessWorkflows.detail(stoppedId)).status).toBe('canceled')
+      expect((await businessWorkflows.list()).find(value => value.id === dismissedId)?.status).toBe('running')
+      expect((await businessWorkflows.conversationReviews(owner.id)).following).toEqual([])
+      await owner.whenIdle()
+      expect(model.chatCalls).toBe(previousChatCalls)
       expect(readPendingTodos).toHaveBeenCalledTimes(1)
       expect(tripwire.pageErrors).toEqual([])
     } finally {

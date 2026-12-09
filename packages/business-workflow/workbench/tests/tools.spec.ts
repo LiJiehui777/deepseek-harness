@@ -11,6 +11,8 @@ import Tools from '@deepseek-ai/dsh-tools'
 import { expect, it, vi } from 'vitest'
 import { join } from 'node:path'
 import { registerWorkflowTools } from '../src/host/tools.ts'
+import { bridgePluginTools, pluginToolActionId } from '../src/host/plugin-tools.ts'
+import { WorkflowActionRegistry } from '../src/host/action-registry.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ProcessDetail, ProcessId, WorkflowChoice } from '../src/shared/runtime.ts'
@@ -76,5 +78,88 @@ it('requires the manually selected version at the executor even without the prom
     expect(accepted.isError).toBe(false)
     expect(accepted.concludesTurn).toBe(true)
     expect(start).toHaveBeenCalledTimes(1)
+  } finally { await ctx.fiber.dispose() }
+})
+
+it('requires explicit admission without a plugin inventory and refuses unsafe tool schemas', async () => {
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(Tools)
+    await ctx.plugin(NativeExecutor)
+    const registry = new WorkflowActionRegistry(ctx)
+    const origin = 'offline-fixture'
+    const plugin = ctx.extend({ [Symbol.for('cordis.entry')]: { id: 'fixture:offline', options: { name: origin } } })
+    const toolId = (name: string) => pluginToolActionId(origin, origin, name)
+    const execute = vi.fn(() => Promise.resolve('fixture result'))
+    const register = (name: string, parameters: Record<string, unknown> = {}) => plugin.tools.register({
+      name, description: 'Configured fixture tool', parameters, execute,
+      output: { schema: { type: 'string' }, render: () => [{ type: 'text', text: 'fixture result' }] },
+    })
+    register('fixture_flat', { type: 'object', properties: {
+      count: { type: 'integer', minimum: 2, title: 'Row count', default: 3, examples: [2, 4] },
+      filter: { type: 'object', default: { access_token: 'fixture-secret' }, examples: [{ value: 'x'.repeat(2048) }, { mode: 'demo' }] },
+    }, required: ['count'] })
+    register('fixture_unsupported', { type: 'object', unsupportedConstraint: true })
+    register('fixture_map', { additionalProperties: { type: 'string' } })
+    register('fixture_future', { unevaluatedProperties: { type: 'string' } })
+    register('fixture_shorthand', {
+      type: { type: 'string', required: true },
+      format: { type: 'string', enum: ['summary'], required: true },
+      default: { type: 'boolean' },
+      properties: { type: 'string' },
+      additionalProperties: { type: 'string', required: true },
+    })
+    register('bash')
+    register('mcp__fixture__query')
+    register('wf_other')
+    register('fixture_hidden')
+    bridgePluginTools(ctx, {})
+    await Promise.resolve()
+    expect(registry.list()).toEqual([])
+    bridgePluginTools(ctx, { pluginToolInclude: ['module:' + origin], pluginToolExclude: ['fixture_hidden'],
+      pluginToolReadOnlyActions: [toolId('fixture_flat')] })
+    await expect.poll(() => registry.list().map(item => item.id))
+      .toEqual(['fixture_flat', 'fixture_unsupported', 'fixture_map', 'fixture_future', 'fixture_shorthand'].map(toolId))
+    for (const name of ['fixture_unsupported', 'fixture_future']) {
+      expect(registry.get(toolId(name))).toMatchObject({
+        available: false, sideEffect: 'write', unavailableReason: 'WORKFLOW_PLUGIN_TOOL_SCHEMA_UNSUPPORTED',
+      })
+    }
+    expect(registry.get(toolId('fixture_shorthand'))).toMatchObject({
+      available: true, inputSchema: { required: ['type', 'format', 'additionalProperties'],
+        properties: { type: { type: 'string' }, properties: { type: 'string' } } },
+    })
+    expect(registry.get(toolId('fixture_flat'))?.outputSchema).toEqual({
+      type: 'object', properties: { result: { type: 'string' } }, required: ['result'],
+    })
+    expect(registry.get(toolId('fixture_flat'))?.inputSchema.properties).toEqual({
+      count: { type: 'integer', title: 'Row count', default: 3, examples: [2, 4] },
+      filter: { type: 'object', examples: [{ mode: 'demo' }] },
+    })
+    const options = { signal: new AbortController().signal }
+    await expect(registry.execute(toolId('fixture_unsupported'), {}, options)).rejects.toMatchObject({
+      code: 'WORKFLOW_PLUGIN_TOOL_SCHEMA_UNSUPPORTED',
+    })
+    await expect(registry.execute(toolId('fixture_flat'), { count: 1 }, options)).rejects.toMatchObject({
+      code: 'WORKFLOW_ACTION_INPUT_INVALID',
+    })
+    await expect(registry.execute(toolId('fixture_map'), { unexpected: 1 }, options)).rejects.toMatchObject({
+      code: 'WORKFLOW_ACTION_INPUT_INVALID',
+    })
+    expect(execute).not.toHaveBeenCalled()
+    const guard = ctx.tools.guard(() => 'Configured denial')
+    await expect(registry.execute(toolId('fixture_flat'), { count: 3 }, options)).rejects.toMatchObject({
+      code: 'WORKFLOW_TOOL_DENIED_BY_GUARD',
+    })
+    expect(execute).not.toHaveBeenCalled()
+    guard()
+    await expect(registry.execute(toolId('fixture_flat'), { count: 3 }, options)).resolves.toEqual({ result: 'fixture result' })
+    await expect(registry.execute(toolId('fixture_shorthand'), { type: 'report', format: 'detail', additionalProperties: 'meta' }, options))
+      .rejects.toMatchObject({ code: 'WORKFLOW_ACTION_INPUT_INVALID' })
+    await expect(registry.execute(toolId('fixture_shorthand'), { type: 'report', format: 'summary', additionalProperties: 'meta' }, options))
+      .resolves.toEqual({ result: 'fixture result' })
+    expect(execute).toHaveBeenCalledTimes(2)
   } finally { await ctx.fiber.dispose() }
 })

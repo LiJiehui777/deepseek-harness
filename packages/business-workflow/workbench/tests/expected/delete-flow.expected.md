@@ -1,0 +1,8 @@
+- article:
+  - heading "删除验收流程" [level=2]
+  - text: 已保存草稿
+  - paragraph: 验证下线和删除前置条件
+  - button "编辑流程"
+  - button "删除流程" [expanded]
+  - button "确认删除"
+  - button "取消"

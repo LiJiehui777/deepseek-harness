@@ -9,21 +9,23 @@ import type { ConversationFollow, ConversationReviewTask, ProcessId } from '../s
 import type { ReviewFace } from './review-controller.ts'
 import css from './ConversationReviews.module.css'
 
-type Props = PropsLocale<'business-workflow'> & Pick<ReviewFace, 'openReview' | 'openProgress' | 'followProcess' | 'refreshReviews'> & {
-  id: ProcessId
-  follow: ConversationFollow | undefined
-  tasks: ConversationReviewTask[]
-  name: string
-  running: boolean
-  busy: boolean
-}
+type Props = PropsLocale<'business-workflow'>
+  & Pick<ReviewFace, 'openReview' | 'openProgress' | 'followProcess' | 'refreshReviews' | 'unfollowProcess' | 'cancelProcess'>
+  & {
+    id: ProcessId
+    follow: ConversationFollow | undefined
+    tasks: ConversationReviewTask[]
+    name: string
+    running: boolean
+    busy: boolean
+  }
 
 /** Render current work, explicit review actions, and secondary workflow identity.
  * @param props - Engine checkpoints and task-addressed UI actions for one run.
  * @returns a compact progress or review card with an accessible action menu.
  */
 export function ConversationProcessCard({ id, follow, tasks, name, running, busy, t,
-  openReview, openProgress, followProcess, refreshReviews }: Props) {
+  openReview, openProgress, followProcess, refreshReviews, unfollowProcess, cancelProcess }: Props) {
   const [menuOpen, setMenuOpen] = useState(false)
   const phase = follow?.phase ?? 'human'
   const reviewing = tasks.length > 0
@@ -31,6 +33,7 @@ export function ConversationProcessCard({ id, follow, tasks, name, running, busy
   const title = reviewing ? t('progressReview') : phase === 'running' && follow?.stepKind === 'agent'
     ? t('progressAnalyzing') : t(`progressPhase.${phase}`)
   const canFollow = !follow || !running
+  const canUnfollow = !!follow && !reviewing && follow.phase !== 'human'
   return <article className={css.process} aria-label={name} data-phase={phase}
     data-review-process={id} data-follow-process={follow ? id : undefined}>
     <header className={css.processHeader}>
@@ -49,11 +52,16 @@ export function ConversationProcessCard({ id, follow, tasks, name, running, busy
         items={[
           { id: 'refresh', label: t('progressRefresh'), icon: <IconRefreshOutlineRegular />, disabled: busy },
           ...(canFollow ? [{ id: 'follow', label: t('followResume'), disabled: busy }] : []),
+          { type: 'separator', id: 'close-actions' },
+          ...(canUnfollow ? [{ id: 'unfollow', label: t('progressUnfollow'), disabled: busy }] : []),
+          { id: 'cancel', label: t('progressCancel'), danger: true, disabled: busy },
         ]}
         onClose={() => { setMenuOpen(false) }} onSelect={(key) => {
           setMenuOpen(false)
           if (key === 'refresh') refreshReviews()
           if (key === 'follow') followProcess(id)
+          if (key === 'unfollow') unfollowProcess(id)
+          if (key === 'cancel') cancelProcess(id)
         }}>
         {follow && <p className={css.menuHint}>{t('followStopHint')}</p>}
       </Menu>

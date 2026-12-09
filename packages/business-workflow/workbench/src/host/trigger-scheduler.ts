@@ -76,6 +76,11 @@ export class WorkflowTriggers {
     return Promise.all(this.records().map(record => this.view(record)))
   }
 
+  /** Check stored rules, including disabled rules, for a workflow in this tenant. */
+  hasWorkflow(id: string): boolean {
+    return this.records().some(record => record.workflowId === id)
+  }
+
   /** Store an owner-approved trigger revision and recalculate its next waking time. */
   save(request: SaveWorkflowTriggerRequest): Promise<WorkflowTriggerView> {
     return this.serial(async () => {
@@ -194,7 +199,8 @@ export class WorkflowTriggers {
       webhookPath: workflowHookPrefix + '/trigger/' + pathToken, secretReady: await this.options.secretReady(webhook.secretCredentialRef) }
   }
 
-  private serial<T>(work: () => Promise<T>): Promise<T> {
+  /** Serialize access to trigger entries. Operations that also need the catalog take this lock first. */
+  serial<T>(work: () => Promise<T>): Promise<T> {
     const result = this.tail.then(() => {
       if (this.closed) throw new Error('WORKFLOW_TRIGGER_UNAVAILABLE')
       return work()

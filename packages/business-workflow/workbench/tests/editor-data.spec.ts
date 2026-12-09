@@ -1,11 +1,13 @@
 /** Editor data assembly for structural output and local sample reuse. */
 import { expect, it } from 'vitest'
-import { foreachInput, resolveNodeInput, type ForeachNode } from '@deepseek-ai/dsh-business-workflow-core'
+import { conditionValueSchema, foreachInput, resolveNodeInput, workflowReviewDecisionSchema,
+  type ForeachNode } from '@deepseek-ai/dsh-business-workflow-core'
 import { analysisResult, analysisOutputSchema } from '../src/host/agent.ts'
 import { compileTrialNode } from '../src/host/typescript-graph.ts'
 import { createTemplate, parseDraft, removeNode, serializeDraft } from '../src/shared/draft.ts'
 import { automaticLayout, canConnectWorkflow, setWorkflowPositions } from '../src/shared/layout.ts'
 import { emptyDebugState, makeTrialRequest, readDebugSample } from '../src/shared/debug-samples.ts'
+import { applySlashSelection, findSlashTrigger } from '../src/client/variable-tokens.ts'
 
 it('accepts an entire JSON fence and rejects commentary, multiple blocks, and wrong types', () => {
   const schema = analysisOutputSchema('{"type":"object","properties":{"risk":{"type":"boolean"}},"required":["risk"]}')
@@ -24,7 +26,11 @@ const sample = () => createTemplate('data-input', 'Data inputs', 'Read two sourc
 
 it('builds typed analysis inputs from the pinned ancestors and startup values', () => {
   const draft = sample(), agent = draft.nodes[3]!
-  agent.bindingsJson = '{"a":"{{nodes.data-input-1.result.a}}","b":"{{nodes.data-input-2.result.b}}","case":"{{inputs.case}}"}'
+  const text = 'Summarize /items before sending'
+  const trigger = findSlashTrigger(text, 'Summarize /items'.length)
+  if (!trigger) throw new Error('Expected the analysis reference query')
+  agent.instruction = applySlashSelection(text, trigger, 'input_items').nextText
+  agent.bindingsJson = '{"a":"{{nodes.data-input-1.result.a}}","input_items":"{{nodes.data-input-2.result.b}}","case":"{{inputs.case}}"}'
   const debug = { ...emptyDebugState, inputsJson: '{"case":42}',
     pinnedOutputs: { 'data-input-1': '{"result":{"a":"one"}}', 'data-input-2': '{"result":{"b":[true]}}',
       'data-input-4': '{"result":"Downstream"}' } }
@@ -32,10 +38,11 @@ it('builds typed analysis inputs from the pinned ancestors and startup values', 
   const { node } = compileTrialNode(parseDraft(request.draftJson, request.nodeId), request.nodeId)
   expect(node.kind).toBe('agent')
   if (node.kind !== 'agent') throw new Error('Expected analysis node')
+  expect(node.instruction).toBe('Summarize input_items before sending')
   const values = { inputs: readDebugSample(debug.inputsJson),
     output: (id: keyof typeof debug.pinnedOutputs) => readDebugSample(debug.pinnedOutputs[id]) }
   expect(resolveNodeInput(node, { inputs: values.inputs, output: id => id === 'data-input-1' || id === 'data-input-2'
-    ? values.output(id) : undefined })).toEqual({ a: 'one', b: [true], case: 42 })
+    ? values.output(id) : undefined })).toEqual({ a: 'one', input_items: [true], case: 42 })
   expect(JSON.parse(request.sampleJson!)).toEqual({
     inputs: { case: 42 }, nodes: { 'data-input-1': { result: { a: 'one' } }, 'data-input-2': { result: { b: [true] } } },
   })
@@ -126,4 +133,14 @@ it('applies the byte limit to the complete per-item parameters', () => {
   expect(() => foreachInput({ ...loop, paramsJson: 'null', itemBindingsJson: undefined }, values, 'sample', 0)).toThrow('WORKFLOW_BINDING_EXPRESSION_INVALID')
   expect(foreachInput({ ...loop, paramsJson: '{"payload":"default","prefix":"x"}' }, values, 42, 0)).toEqual({ payload: 42, prefix: 'x' })
   expect(foreachInput({ ...loop, itemBindingsJson: undefined }, values, 42, 0)).toBe(42)
+})
+
+it('accepts only finite condition operands and numeric approval fields', () => {
+  expect(conditionValueSchema.safeParse([1, 2.5]).success).toBe(true)
+  expect(workflowReviewDecisionSchema.safeParse({ fields: { quantity: 0 } }).success).toBe(true)
+  for (const value of [NaN, Infinity, -Infinity]) {
+    expect(conditionValueSchema.safeParse(value).success).toBe(false)
+    expect(conditionValueSchema.safeParse([value]).success).toBe(false)
+    expect(workflowReviewDecisionSchema.safeParse({ fields: { quantity: value } }).success).toBe(false)
+  }
 })

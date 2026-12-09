@@ -1,39 +1,65 @@
 - banner:
-  - text: 工作流
   - heading "工作流" [level=1]
-  - paragraph: 配置业务步骤，让系统协作有序进行
-  - button "导入草稿"
-  - button "新建空白流程"
-- text: Flowable 8.0.0 已连接 真实执行由 Flowable 控制步骤；MES、SDCC、EIP 动作需配置连接器。模拟预览独立运行，不产生真实操作。
-- navigation "工作流":
-  - button "我的流程"
-  - button "流程编排"
-  - button "引擎实例"
-  - button "人工待办"
-  - button "预览记录"
-  - button "模拟待办"
-- paragraph: 状态来自 Flowable。刷新页面后可继续查看实例与办理待办。
-- button "刷新引擎状态"
-- complementary:
-  - button "引擎接入验证 执行中 {{uuid}}":
-    - strong: 引擎接入验证
-    - text: 执行中 {{uuid}}
-- heading "引擎接入验证" [level=3]
-- text: 执行中
-- paragraph: 实例编号 · {{uuid}}
-- paragraph: 启动来源 · 工作台
-- paragraph: 当前由登录此 DH 的本机操作人办理；节点角色为说明，尚未接入企业人员与角色校验。
-- strong: 审核拟修改内容
-- paragraph: 等待处理
-- button "审核通过并继续"
-- button "审核退回并终止"
-- heading "已完成步骤" [level=4]
-- list:
-  - listitem: 开始
-  - listitem: 传递验证数据
-  - listitem: 受限 DH 分析
-- heading "节点输出（引擎已保存）" [level=4]
-- group: 开始
-- group: 传递验证数据
-- group: 受限 DH 分析
-- button "终止引擎实例"
+- tablist "工作流":
+  - tab "我的流程"
+  - tab "运行记录" [selected]
+  - tab "待我审批 1 个流程待审批": 待我审批 1
+  - tab "自动化触发"
+- tabpanel "运行记录":
+  - button "刷新记录"
+  - complementary "运行记录":
+    - 'button "引擎接入验证 #<run> · 待审批" [pressed]':
+      - strong: 引擎接入验证
+      - text: "#<run> · 待审批"
+  - heading "引擎接入验证" [level=3]
+  - text: 待审批
+  - button "复制完整运行编号": "#<run>"
+  - text: 工作台 草稿
+  - list "节点状态":
+    - listitem: 已完成
+    - listitem: 执行中
+    - listitem: 待审批
+    - listitem: 失败
+    - listitem: 等待中
+  - region "流程节点画布":
+    - button "缩小": −
+    - button "放大": +
+    - button "适应画布"
+    - group "流程节点画布":
+      - application:
+        - img:
+          - img "开始 到 传递验证数据"
+        - img:
+          - img "传递验证数据 到 受限 DH 分析"
+        - img:
+          - img "受限 DH 分析 到 审核拟修改内容"
+        - img:
+          - img "审核拟修改内容 到 等待数据回执"
+        - img:
+          - img "等待数据回执 到 检查 approved 字段"
+        - img:
+          - img "检查 approved 字段 到 条件通过后结束 是"
+        - img:
+          - img "检查 approved 字段 到 条件未通过后结束 否"
+        - button "开始 已完成 开始"
+        - button "系统动作 已完成 传递验证数据 内置 · 传递输入数据"
+        - button "DH 分析 已完成 受限 DH 分析"
+        - button "人工确认 待审批 审核拟修改内容 质量审核人员" [pressed]
+        - button "等待数据 等待数据回执"
+        - button "条件判断 检查 approved 字段"
+        - text: 是 否
+        - button "结束 条件通过后结束"
+        - button "结束 条件未通过后结束"
+        - img
+  - complementary "步骤详情":
+    - heading "审核拟修改内容" [level=4]
+    - text: 待审批
+    - button "审核通过并继续"
+    - button "审核退回并终止"
+    - heading "输入" [level=5]
+    - text: 根据启动参数与已保存的步骤结果还原。
+    - term: approved
+    - definition: 是
+    - heading "输出" [level=5]
+    - paragraph: 暂无输出。
+  - button "终止本次运行"

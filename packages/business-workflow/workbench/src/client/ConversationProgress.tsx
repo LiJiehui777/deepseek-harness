@@ -1,4 +1,4 @@
-/** Read-only engine evidence for the run selected from the conversation card. */
+/** Engine evidence and run controls for the progress dialog in a conversation. */
 import clsx from 'clsx'
 import { Button, Modal, Tag, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -8,25 +8,34 @@ import { RetryStepControl } from './RetryStepControl.tsx'
 import { stepErrorText } from './locales.ts'
 import css from './ConversationReviews.module.css'
 
-type Props = PropsLocale<'business-workflow'> & Pick<ReviewFace, 'closeProgress' | 'refreshReviews' | 'openReview' | 'openProgress' | 'retryProgress'>
-  & Pick<ReviewState, 'progress'> & { busy: boolean }
+type Props = PropsLocale<'business-workflow'> & Pick<ReviewFace, 'closeProgress' | 'refreshReviews' | 'openReview'
+  | 'openProgress' | 'retryProgress' | 'unfollowProcess' | 'cancelProcess'>
+  & Pick<ReviewState, 'progress'> & { busy: boolean; canUnfollow: boolean; actionError: string }
 
 /** Inspect completed and current steps without predicting condition branches or submitting decisions.
  * @param props - Selected run, retained engine evidence, and explicit inspection controls.
  * @returns an engine-backed progress dialog, or nothing when closed.
  */
-export function ConversationProgress({ progress, busy, t, closeProgress, refreshReviews, openReview, openProgress, retryProgress }: Props) {
+export function ConversationProgress({ progress, busy, canUnfollow, actionError, t, closeProgress,
+  refreshReviews, openReview, openProgress, retryProgress, unfollowProcess, cancelProcess }: Props) {
   const run = progress?.detail
+  const canStop = run?.status === 'running'
+  const reviewing = run?.items.some(item => item.kind === 'human' && item.status === 'waiting')
   const blocked = run?.items.some(item => item.status === 'failed' || item.status === 'unavailable')
   const draft = run ? parseDraft(run.draftJson) : null
   const names = new Map(draft?.nodes.map(node => [node.id, node.name]))
   return <Modal open={!!progress} onClose={closeProgress} title={t('progressTitle')} closeLabel={t('progressClose')}
-    className={clsx(css.dialog)} contentClassName={clsx(css.content)} footer={<>
+    className={clsx(css.dialog)} contentClassName={clsx(css.content)} footer={<div className={css.progressActions}>
       <Button variant="outline" disabled={busy} onClick={refreshReviews}>{t('progressRefresh')}</Button>
+      {canStop && canUnfollow && !reviewing && <Button variant="outline" disabled={busy}
+        onClick={() => { unfollowProcess(run.id) }}>{t('progressUnfollow')}</Button>}
+      {canStop && <Button variant="outline" className={css.stopButton} disabled={busy}
+        onClick={() => { cancelProcess(run.id) }}>{t('progressCancel')}</Button>}
       <Button variant="primary" onClick={closeProgress}>{t('progressClose')}</Button>
-    </>}>
+    </div>}>
     <div data-conversation-progress-detail>
       {progress?.error && <p role="alert" className={css.error}>{t('progressFailed')}</p>}
+      {actionError && <p role="alert" className={css.error}>{actionError}</p>}
       {!run && !progress?.error && <div className={css.loading} role="status" aria-label={t('progressLoading')}>
         <IconLoadingOutlineRegular className={css.spin} /></div>}
       {run && <>
@@ -49,7 +58,7 @@ export function ConversationProgress({ progress, busy, t, closeProgress, refresh
         <details className={css.evidence}><summary>{t('progressRunInfo')}</summary>
           <dl className={css.runInfo}><dt>{t('engineInstanceId')}</dt><dd>{run.id}</dd>
             <dt>{t('progressVersion')}</dt><dd>{run.workflowVersion || t('draft')}</dd>
-          </dl><p className={css.caption}>{t('followStopHint')}</p>
+          </dl>{canStop && <p className={css.caption}>{t('followStopHint')}</p>}
         </details>
         {run.results.length > 0 && <section className={css.section}><h4>{t('engineResults')}</h4>
           {run.results.map((result) => {

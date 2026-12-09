@@ -28,6 +28,7 @@ export interface EngineFace {
   saveTemplate: (request: SaveTemplateRequest) => Promise<WorkflowTemplate | undefined>
   publishTemplate: (id: string, revision: number) => Promise<WorkflowTemplate | undefined>
   unpublishTemplate: (id: string, revision: number) => Promise<WorkflowTemplate | undefined>
+  deleteTemplate: (id: string, revision: number) => Promise<boolean>
   refreshEngine: () => void
   testNode: (request: TestWorkflowNodeRequest) => Promise<TestWorkflowNodeResult>
   configureSubPlugin: (request: ConfigureWorkflowSubPluginRequest) => void
@@ -35,8 +36,8 @@ export interface EngineFace {
   saveTrigger: (request: SaveWorkflowTriggerRequest) => Promise<WorkflowTriggerView>
   deleteTrigger: (id: string, revision: number) => Promise<void>
   runTriggerNow: (id: string) => Promise<ProcessDetail>
-  startPublishedProcess: (request: StartPublishedRequest) => void
-  startProcess: (request: StartProcessRequest) => void
+  startPublishedProcess: (request: StartPublishedRequest) => Promise<ProcessDetail | undefined>
+  startProcess: (request: StartProcessRequest) => Promise<ProcessDetail | undefined>
   openProcess: (id: ProcessId) => void
   retryProcess: (id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions) => void
   reviewProcess: (id: ProcessId, task: WorkItemId, approve: boolean, decision?: HumanReviewDecision) => void
@@ -64,6 +65,7 @@ export class EngineController {
   private readonly queued = new Set<Slice>()
   private readonly observation: RemoteWatch | undefined
   private streaming = false
+  private writeFailed = false
 
   constructor(private readonly api: Context['remote']['businessWorkflows'], watch?: WatchFactory<WorkbenchChangeFrame>) {
     this.observation = watch?.(frame => this.changed(frame), () => {
@@ -79,20 +81,29 @@ export class EngineController {
       saveTemplate: request => this.editCatalog(() => this.api.saveTemplate(request)),
       publishTemplate: (id, revision) => this.editCatalog(() => this.api.publishTemplate(id, revision)),
       unpublishTemplate: (id, revision) => this.editCatalog(() => this.api.unpublishTemplate(id, revision)),
+      deleteTemplate: async (id, revision) => (await this.editCatalog(async () => {
+        const result = await this.api.deleteTemplate(id, revision)
+        if (!result.ok) return result
+        if (!this.isClosed()) this.store.update((state) => {
+          state.templates = state.templates.filter(item => item.id !== id)
+          state.subPlugins = state.subPlugins.filter(item => item.workflowId !== id)
+        })
+        return { ok: true, value: true }
+      })) === true,
       configureSubPlugin: (request) => { void this.editCatalog(() => this.api.configureSubPlugin(request)) },
-      refreshEngine: () => { void this.load() },
+      refreshEngine: () => { this.writeFailed = false; void this.load() },
       testNode: request => this.runTest(request),
       listTriggers: async () => unwrap(await this.api.triggers()),
       saveTrigger: async request => unwrap(await this.api.saveTrigger(request)),
       deleteTrigger: async (id, revision) => { unwrap(await this.api.deleteTrigger(id, revision)) },
       runTriggerNow: async id => unwrap(await this.api.runTriggerNow(id)),
-      startPublishedProcess: (request) => { this.perform(() => this.api.startPublished(request)) },
-      startProcess: (request) => { this.perform(() => this.api.start(request)) },
+      startPublishedProcess: request => this.perform(() => this.api.startPublished(request)),
+      startProcess: request => this.perform(() => this.api.start(request)),
       openProcess: (id) => { this.selected = id; void this.refresh(['detail']) },
-      retryProcess: (id, receipt, options) => { this.perform(() => this.api.retryStep(id, receipt, options)) },
-      reviewProcess: (id, task, approve, decision) => { this.perform(() => this.api.review(id, task, approve, decision)) },
-      arriveProcess: (id, execution) => { this.perform(() => this.api.arrive(id, execution)) },
-      cancelProcess: (id) => { this.perform(() => this.api.cancel(id)) },
+      retryProcess: (id, receipt, options) => { void this.perform(() => this.api.retryStep(id, receipt, options)) },
+      reviewProcess: (id, task, approve, decision) => { void this.perform(() => this.api.review(id, task, approve, decision)) },
+      arriveProcess: (id, execution) => { void this.perform(() => this.api.arrive(id, execution)) },
+      cancelProcess: (id) => { void this.perform(() => this.api.cancel(id)) },
     }
   }
 
@@ -140,7 +151,9 @@ export class EngineController {
       try {
         await this.read(scopes)
       } catch (error) {
-        if (!this.isClosed()) this.store.update((state) => { state.error = error instanceof Error ? error.message : 'ENGINE_REQUEST_FAILED' })
+        if (!this.isClosed() && !this.writeFailed) this.store.update((state) => {
+          state.error = error instanceof Error ? error.message : 'ENGINE_REQUEST_FAILED'
+        })
       }
     }
   }
@@ -167,12 +180,12 @@ export class EngineController {
       const runs = unwrap(await this.api.list())
       if (this.isClosed()) return
       this.selected ??= runs[0]?.id
-      this.store.update((state) => { state.runs = runs; state.error = '' })
+      this.store.update((state) => { state.runs = runs; if (!this.writeFailed) state.error = '' })
     }
     if (!scopes.has('detail')) return
     const selected = this.selected
     const detail = selected === undefined ? null : unwrap(await this.api.detail(selected))
-    if (!this.isClosed() && this.selected === selected) this.store.update((state) => { state.detail = detail; state.error = '' })
+    if (!this.isClosed() && this.selected === selected) this.store.update((state) => { state.detail = detail; if (!this.writeFailed) state.error = '' })
   }
 
   private async runTest(request: TestWorkflowNodeRequest): Promise<TestWorkflowNodeResult> {
@@ -190,6 +203,7 @@ export class EngineController {
   private async editCatalog<T>(operation: () => Promise<RemoteResult<T>>): Promise<T | undefined> {
     if (this.isClosed() || this.mutation) return undefined
     let record: T | undefined
+    this.writeFailed = false
     this.store.update((state) => { state.busy = true; state.error = '' })
     this.mutation = (async () => {
       await this.pending
@@ -198,6 +212,7 @@ export class EngineController {
         record = unwrap(await operation())
         await this.load()
       } catch (error) {
+        this.writeFailed = true
         if (!this.isClosed()) this.store.update((state) => { state.error = error instanceof Error ? error.message : 'ENGINE_REQUEST_FAILED' })
       } finally {
         if (!this.isClosed()) this.store.update((state) => { state.busy = false })
@@ -206,24 +221,28 @@ export class EngineController {
     try { await this.mutation; return record } finally { this.mutation = undefined }
   }
 
-  private perform(operation: () => Promise<RemoteResult<ProcessDetail>>): void {
-    if (this.isClosed() || this.mutation) return
+  private async perform(operation: () => Promise<RemoteResult<ProcessDetail>>): Promise<ProcessDetail | undefined> {
+    if (this.isClosed() || this.mutation) return undefined
+    let result: ProcessDetail | undefined
+    this.writeFailed = false
     this.store.update((state) => { state.busy = true; state.error = '' })
     this.mutation = (async () => {
       await this.pending
       try {
         if (this.isClosed()) return
         const detail = unwrap(await operation())
+        result = detail
         this.selected = detail.id
         if (!this.isClosed()) this.store.update((state) => { state.detail = detail })
         await this.load()
       } catch (error) {
+        this.writeFailed = true
         if (!this.isClosed()) this.store.update((state) => { state.error = error instanceof Error ? error.message : 'ENGINE_REQUEST_FAILED' })
       } finally {
         if (!this.isClosed()) this.store.update((state) => { state.busy = false })
-        this.mutation = undefined
       }
     })()
+    try { await this.mutation; return result } finally { this.mutation = undefined }
   }
 
   /** Stop polling and await submitted reads and writes. */

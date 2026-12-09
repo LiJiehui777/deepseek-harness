@@ -3,7 +3,7 @@ import type { DraftControls } from './draft-controls.ts'
 
 /** Browser-only draft and preview data. */
 export type NodeKind = 'start' | 'action' | 'agent' | 'condition' | 'human' | 'wait' | 'end' | 'foreach' | 'parallel' | 'join'
-export type View = 'flows' | 'editor' | 'instances' | 'inbox' | 'runs' | 'tasks' | 'triggers'
+export type View = 'flows' | 'editor' | 'instances' | 'inbox' | 'triggers'
 export interface DraftNode extends DraftControls {
   id: string
   kind: NodeKind

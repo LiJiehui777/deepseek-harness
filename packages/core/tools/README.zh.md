@@ -81,6 +81,8 @@ ctx.tools.register(defineTool({
 [原生](../tool-registry-native/README.zh.md)根注册表直接提供每个可见工具；[PTC](../tool-registry-ptc/README.zh.md) 根注册表提供 `run_code`，并把这些工具声明为生成的 SDK。Agent 步骤的并发上限使用 [agent-loop 配置](../agent-loop/README.zh.md)。PTC 根注册表的提示词段遵循普通[段生命周期规则](../system-prompt/README.zh.md)：卸载该根注册表后，下一次组装会使这些段退役。
 
 <a id="per-agent-tools"></a>
+Host 集成可通过 `ctx.tools.listGlobalRegistrations()` 枚举当前直接全局注册项，并读取其中可用的 Loader 标识。集成检查自身的准入规则，再把确切的有效注册项传给 `ctx.tools.executeGlobalRegistration()`。该独立调用使用工具策略、守卫、执行包装层和结果流水线。注销时注册句柄失效，已在执行的调用收到取消信号。
+
 ### 按 Agent 提供工具
 
 在每个模型步骤之前，AgentLoop 把 `ctx.tools.getAll(agent)` 捕获为 `ToolStep`。该步骤的提示词声明这些条目，其批次调用与程序调用只执行这些确切的定义；模型响应期间注册或替换的工具从下一个步骤起生效，而对已声明、但其提供方已将其移除或为该 Agent 撤下的工具的调用以 `UNKNOWN_TOOL` 失败。模型直接调用根注册表只在程序中绑定的工具时，该调用会在 `tools/pre-execute`、审批、守卫和执行包装层之前以 `UNKNOWN_TOOL` 失败，其消息会列出该步骤可以调用的条目。调用任何地方都未注册的名称，或调用因限制或其提供方而未向该 Agent 提供的工具时，策略照常运行，调用随后在分发时失败。分发恰好运行准备该调用时捕获的定义。请求重试保留该步骤的工具。

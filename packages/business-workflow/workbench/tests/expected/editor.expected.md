@@ -1,32 +1,15 @@
 - banner:
-  - text: 工作流
-  - heading "工作流" [level=1]
-  - paragraph: 配置业务步骤，让系统协作有序进行
-  - button "导入草稿"
-  - button "新建空白流程"
-- text: Flowable 未连接 真实执行由 Flowable 控制步骤；MES、SDCC、EIP 动作需配置连接器。模拟预览独立运行，不产生真实操作。
-- navigation "工作流":
-  - button "我的流程"
-  - button "流程编排"
-  - button "引擎实例"
-  - button "人工待办"
-  - button "预览记录"
-  - button "模拟待办"
-- text: 流程名称
-- textbox "流程名称": 订单 A 入库核对
-- text: 流程说明
-- textbox "流程说明": 示例：读取入库数据、分析差异、人工确认、同步与核实。
-- button "保存到服务端"
-- button "发布给 DH 使用" [disabled]
-- button "复制流程"
-- button "导出草稿"
-- button "检查草稿"
-- paragraph: 编辑后请保存到服务端，再发布给 DH 使用。保存草稿不会改变已发布版本；刷新后从服务端流程继续编辑。
-- group: 高级设置
-- status: 草稿结构检查通过。实际节点与业务权限由服务端执行检查。
-- complementary:
+  - button "返回"
+  - textbox "流程名称": 订单 A 入库核对
+  - status: 未保存
+  - button "入参设置"
+  - button "运行"
+  - button "保存草稿"
+  - button "保存并发布" [disabled]
+  - button "更多流程操作"
+- status: 暂时无法运行流程，请稍后重试
+- complementary "节点库":
   - heading "节点库" [level=3]
-  - paragraph: 点击可插入到选中节点后，也可拖入画布再连接。
   - button "添加系统动作节点": 系统动作
   - button "添加DH 分析节点": DH 分析
   - button "添加条件判断节点": 条件判断
@@ -36,6 +19,8 @@
   - button "缩小": −
   - button "放大": +
   - button "适应画布"
+  - button "撤销"
+  - button "重做" [disabled]
   - button "自动整理布局"
   - group "流程节点画布":
     - application:
@@ -69,27 +54,8 @@
       - button "结束 结束"
       - img
 - complementary "节点设置":
-  - text: 节点设置
-  - heading "开始" [level=3]
-  - text: 步骤 01
-  - region "基础信息":
-    - heading "基础信息" [level=4]
-    - text: 节点名称
-    - textbox "节点名称": 开始
-  - region "后续步骤":
-    - heading "后续步骤" [level=4]
-    - text: 下一节点
-    - combobox "下一节点":
-      - option "未选择"
-      - option "读取 MES 入库数据" [selected]
-      - option "SDCC · 查询维护数据"
-      - option "DH 分析数据差异"
-      - option "审核拟修改内容"
-      - option "同步已审核数据到 EIP"
-      - option "等待 EIP 数据到达"
-      - option "核对 EIP 数据"
-      - option "回填维护台账"
-      - option "结束"
+  - textbox "节点名称": 开始
+  - text: 开始
+  - group: 连接与高级设置
   - text: 开始和结束节点不能删除
   - button "删除节点" [disabled]
-- group: 开发调试

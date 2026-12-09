@@ -518,11 +518,11 @@ export type Config = LocalConfig
 ## `@deepseek-ai/dsh-business-workflow-workbench`
 
 - `inject`: `credentials` · `typert` · `agents` · `agentDefaultModel` · `sessions` · `tools` · `storageDomain` · `systemPrompt`
-- `source`: [`packages/business-workflow/workbench/src/index.ts:59`](../packages/business-workflow/workbench/src/index.ts)
+- `source`: [`packages/business-workflow/workbench/src/index.ts:61`](../packages/business-workflow/workbench/src/index.ts)
 
 ```ts config-catalog
 /** Execution profile, tenant isolation, and worker deadlines. */
-export interface Config {
+export interface Config extends PluginToolConfig {
   /** Engine used for new ad hoc runs and newly published versions. */
   engine?: 'flowable' | 'typescript'
   /** Mount signature-verified workflow HTTP hooks on the running Web Server. */
@@ -555,6 +555,20 @@ export interface Config {
   lockDurationMs: number
   /** Maximum server-owned templates in this deployment. */
   maxTemplates: number
+}
+
+/** Deployable admission and side-effect policies for installed tool registrations. */
+export interface PluginToolConfig {
+  /** Discovery mode. Installed bundles use the active profile inventory when available. */
+  pluginToolsMode?: 'installed-bundles' | 'explicit' | 'off'
+  /** Exact bundle names admitted from the inventory. An empty list accepts the profile's eligible bundles. */
+  pluginToolTrustedBundles?: string[]
+  /** Exact tool names, action IDs, and module selectors used for explicit admission. */
+  pluginToolInclude?: string[]
+  /** Exact tool names, action IDs, and module selectors excluded from discovery. */
+  pluginToolExclude?: string[]
+  /** Exact action IDs verified as read-only by the deployment operator. */
+  pluginToolReadOnlyActions?: string[]
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-business-workflow-workbench -->

@@ -27,6 +27,8 @@ import BusinessWorkflows, { type Config } from '../src/index.ts'
 import { createEngineCheckDraft } from '../src/shared/engine-check.ts'
 import { createTemplate, parseDraft, serializeDraft } from '../src/shared/draft.ts'
 import { compileTypescript } from '../src/host/typescript-graph.ts'
+import { catalogSpec } from '../src/host/catalog.ts'
+import { subPluginSpec } from '../src/host/subplugin-host.ts'
 import { triggerDomain } from '../src/host/trigger-fields.ts'
 import { initializeSchedule } from '../src/host/trigger-schedule.ts'
 import type { WorkflowActionDefinition } from '../src/host/action-registry.ts'
@@ -387,6 +389,43 @@ it('returns the oldest 30 approvals across both engines and keeps the concurrenc
   ])
 })
 
+it('limits conversation close actions to a local owner and leaves unrelated follows and engine runs untouched', async ({ onTestFinished }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dh-conversation-close-'))
+  const owner = brandString<SessionId>('conversation-close-owner')
+  const remote = brandString<SessionId>('enterprise-conversation-close')
+  const waiting = { state: 'waiting' as const, nodeId: 'engine-check-3', ownerSessionId: owner }
+  const hidden = checkpoint(101, waiting)
+  const stopped = checkpoint(102, waiting)
+  const sibling = checkpoint(103, waiting)
+  const foreign = checkpoint(104, { ...waiting, ownerSessionId: 'foreign-owner' })
+  const hosted = await openHost(join(dir, 'runtime.sqlite'), {}, { owner, seed: [hidden, stopped, sibling, foreign] })
+  onTestFinished(async () => { await hosted.close(); await rm(dir, { recursive: true, force: true }) })
+  const { ctx, service, agent, notices } = hosted
+  if (!agent) throw new Error('Missing conversation owner')
+  const id = brandString<ProcessId>(hidden.id)
+  const stoppedId = brandString<ProcessId>(stopped.id)
+  const siblingId = brandString<ProcessId>(sibling.id)
+  for (const act of [service.unfollowFromConversation.bind(service), service.cancelFromConversation.bind(service)]) {
+    vi.spyOn(ctx.agents, 'currentInitiator').mockReturnValueOnce(agent)
+    await expect(act(owner, id)).rejects.toThrow('WORKFLOW_UI_ACTION_REQUIRED')
+    await expect(act(remote, id)).rejects.toThrow('WORKFLOW_LOCAL_CONVERSATION_REQUIRED')
+    await expect(act(owner, brandString<ProcessId>(foreign.id))).rejects.toThrow('WORKFLOW_PROCESS_NOT_OWNED_BY_CONVERSATION')
+  }
+  await service.followFromConversation(owner, id)
+  await service.followFromConversation(owner, stoppedId)
+  await service.followFromConversation(owner, siblingId)
+  expect((await service.conversationReviews(owner)).following).toHaveLength(3)
+  await service.unfollowFromConversation(owner, id)
+  expect(await service.detail(id)).toMatchObject({ status: 'running', items: [{ kind: 'wait' }] })
+  expect(await service.cancelFromConversation(owner, stoppedId)).toMatchObject({ status: 'canceled', items: [] })
+  expect(await service.cancelFromConversation(owner, stoppedId)).toMatchObject({ status: 'canceled' })
+  expect((await service.conversationReviews(owner)).following.map(follow => follow.processId)).toEqual([siblingId])
+  expect((await service.list()).filter(run => run.id === stoppedId || run.id === id))
+    .toEqual(expect.arrayContaining([expect.objectContaining({ id, status: 'running' }),
+      expect.objectContaining({ id: stoppedId, status: 'canceled' })]))
+  expect(notices).not.toHaveBeenCalled()
+})
+
 const actionResult = { type: 'object', properties: { result: {} }, required: ['result'] }
 const sampleAction = { category: 'connector', provider: 'workflow-tests', title: { zh: '测试动作', en: 'Test action' },
   description: { zh: '测试动作', en: 'Test action' }, inputSchema: {}, outputSchema: actionResult } as const
@@ -549,6 +588,119 @@ function sampleWorkflow(id: string, action: string, review = false) {
   draft.nodes[review ? 2 : 1]!.paramsJson = '{}'
   return draft
 }
+
+async function withWorkflowStorage(path: string, use: (ctx: Context) => Promise<void>): Promise<void> {
+  const ctx = new Context()
+  try {
+    await useSqlite(ctx, path)
+    await use(ctx)
+  } finally { await ctx.fiber.dispose() }
+}
+
+it('restricts workflow deletion to the owning operator at the current unpublished revision', async ({ onTestFinished }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dh-template-delete-guards-'))
+  const path = join(dir, 'runtime.sqlite')
+  const foreign = sampleWorkflow('foreign-workflow', 'core.echo')
+  const foreignRecord = { id: foreign.id, tenantId: 'other', revision: 1, lastVersion: 0,
+    updatedAt: timestamp(0), draftJson: serializeDraft(foreign), published: null }
+  await withWorkflowStorage(path, async (ctx) => {
+    const catalog = await ctx.storageDomain.open(catalogSpec)
+    await catalog.table('templates').put(foreign.id, foreignRecord)
+  })
+  const { ctx, service, close } = await openHost(path)
+  onTestFinished(async () => { await close(); await rm(dir, { recursive: true, force: true }) })
+  const draft = sampleWorkflow('deletable', 'core.echo')
+  const saved = await publish(service, draft)
+  const initiator = vi.spyOn(ctx.agents, 'currentInitiator').mockReturnValue({} as never)
+  await expect(service.deleteTemplate(draft.id, saved.revision)).rejects.toThrow('WORKFLOW_UI_ACTION_REQUIRED')
+  initiator.mockRestore()
+  await expect(service.deleteTemplate(draft.id, saved.revision - 1)).rejects.toThrow('WORKFLOW_REVISION_CONFLICT')
+  await expect(service.deleteTemplate(draft.id, saved.revision)).rejects.toThrow('WORKFLOW_DELETE_PUBLISHED_FORBIDDEN')
+  await expect(service.deleteTemplate(foreign.id, foreignRecord.revision)).rejects.toThrow('WORKFLOW_TEMPLATE_NOT_OWNED')
+  expect(await service.templates()).toEqual([saved])
+})
+
+it('blocks deletion while enabled or disabled automation rules still reference the workflow', async ({ onTestFinished }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dh-template-delete-triggers-'))
+  const { service, close } = await openHost(join(dir, 'runtime.sqlite'))
+  onTestFinished(async () => { await close(); await rm(dir, { recursive: true, force: true }) })
+  const saved = await publish(service, sampleWorkflow('deletable-trigger', 'core.echo'))
+  const request = { workflowId: saved.id, expectedRevision: 0, name: 'Keep rule', enabled: true, kind: 'schedule',
+    inputsJson: '{}', schedule: { kind: 'every', timezone: 'UTC', intervalSeconds: 3600 } } as const
+  const trigger = await service.saveTrigger(request)
+  const draft = await service.unpublishTemplate(saved.id, saved.revision)
+  await expect(service.deleteTemplate(draft.id, draft.revision)).rejects.toThrow('WORKFLOW_DELETE_HAS_TRIGGERS')
+  const disabled = await service.saveTrigger({ ...request, id: trigger.id, expectedRevision: trigger.revision, enabled: false })
+  await expect(service.deleteTemplate(draft.id, draft.revision)).rejects.toThrow('WORKFLOW_DELETE_HAS_TRIGGERS')
+  expect(await service.templates()).toEqual([draft])
+  await service.deleteTrigger(trigger.id, disabled.revision)
+  await service.deleteTemplate(draft.id, draft.revision)
+  expect(await service.templates()).toEqual([])
+})
+
+it('cleans up only the deleted workflow settings and selections and streams the catalog change', async ({ onTestFinished }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dh-template-delete-cleanup-'))
+  const path = join(dir, 'runtime.sqlite')
+  const owner = brandString<SessionId>('local-selection')
+  const removedId = 'removed-template'
+  const retainedId = 'retained-template'
+  const record = { sessionId: owner, tenantId: 'test', revision: 4,
+    selection: { id: removedId, version: 1, name: removedId } }
+  await withWorkflowStorage(path, async (ctx) => {
+    const bindings = (await ctx.storageDomain.open(catalogSpec)).table('bindings')
+    await bindings.put(owner, record)
+    await bindings.put('other-tenant', { ...record, sessionId: 'other-tenant', tenantId: 'elsewhere' })
+    await bindings.put('other-selection', { ...record, sessionId: 'other-selection', selection: { ...record.selection, id: retainedId } })
+  })
+  let host: Awaited<ReturnType<typeof openHost>> | undefined = await openHost(path, {}, { owner })
+  const { ctx, service, agent } = host
+  const signal = new AbortController()
+  onTestFinished(async () => {
+    signal.abort()
+    await host?.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const publication = await publish(service, sampleWorkflow(removedId, 'core.echo'))
+  const other = await publish(service, sampleWorkflow(retainedId, 'core.echo'))
+  const run = await service.startPublished({ id: publication.id, version: 1, requestId: randomUUID(), inputJson: '{}' })
+  await expect.poll(async () => (await service.detail(run.id)).status).toBe('completed')
+  const history = await service.detail(run.id)
+  const plugin = await pluginPolicy(service, publication.id, { exposure: 'direct-tool' })
+  const retained = await pluginPolicy(service, other.id, { exposure: 'exclusive-session' })
+  expect(plugin.revision).toBe(1)
+  const releaseBound = vi.fn()
+  const restrict = vi.spyOn(ctx.tools, 'restrict').mockImplementation(policy => policy.allow ? releaseBound : () => {})
+  vi.spyOn(ctx.agents, 'list').mockReturnValue([agent!])
+  const draft = await service.unpublishTemplate(publication.id, publication.revision)
+  expect((await service.conversationWorkflow(owner)).selection).toEqual(record.selection)
+  expect(restrict.mock.calls[0]?.[0].allow).toContain('business_workflow_start')
+  expect(releaseBound).not.toHaveBeenCalled()
+  const stream = service.watchWorkbench(signal.signal)[Symbol.asyncIterator]()
+  expect((await stream.next()).value).toMatchObject({ seq: 1 })
+  const change = stream.next()
+  await service.deleteTemplate(draft.id, draft.revision)
+  const update = await change
+  const catalogChange = !update.done && update.value.scopes.includes('catalog') ? update : await stream.next()
+  expect(!catalogChange.done && catalogChange.value.scopes).toContain('catalog')
+  expect(!catalogChange.done && catalogChange.value.scopes).toContain('subPlugins')
+  expect(await service.templates()).toEqual([other])
+  expect(await service.conversationWorkflow(owner)).toMatchObject({ selection: null, revision: 5 })
+  expect(releaseBound).toHaveBeenCalledTimes(1)
+  expect(await service.detail(run.id)).toEqual(history)
+  signal.abort()
+  await stream.return?.()
+  await host.close()
+  host = undefined
+  await withWorkflowStorage(path, async (ctx) => {
+    const catalog = await ctx.storageDomain.open(catalogSpec)
+    const bindings = catalog.table('bindings')
+    const settings = (await ctx.storageDomain.open(subPluginSpec)).table('entries')
+    expect(settings.get(draft.id)).toBeUndefined()
+    expect(settings.get(other.id)?.revision).toBe(retained.revision)
+    expect(bindings.get('other-tenant')).toMatchObject({ selection: record.selection, revision: 4 })
+    expect(bindings.get('other-selection')).toMatchObject({ selection: { id: other.id }, revision: 4 })
+  })
+})
 
 it('keeps independent publication settings, enforces their revision and tool cap, and disposes live tools', async ({ onTestFinished }) => {
   const dir = await mkdtemp(join(tmpdir(), 'dh-subplugin-settings-'))
@@ -1033,7 +1185,7 @@ it('keeps thirty 100 KiB outputs while persisting a small run checkpoint', async
   })
   const draft = createTemplate('large-steps', 'Large output fixture', 'Persists individual results', [
     { kind: 'start', name: 'Start' },
-    ...Array.from({ length: 30 }, (_, i) => ({ kind: 'action' as const, name: 'Read ' + i, action: 'fixture.large.output' })),
+    ...Array.from({ length: 30 }, (_, i) => ({ kind: 'action' as const, name: 'Read ' + String(i), action: 'fixture.large.output' })),
     { kind: 'end', name: 'End' },
   ])
   for (const node of draft.nodes.filter(node => node.kind === 'action')) node.paramsJson = '{}'
@@ -1310,7 +1462,7 @@ it('fails fast on one branch, interrupts a sibling read, and resumes both throug
       if (branch === 'left' && fail) { await rightStarted.promise; fail = false; throw new Error('BRANCH_FAILED') }
       if (branch === 'right' && !aborted) {
         rightStarted.resolve(undefined)
-        await new Promise<void>(resolve => signal.addEventListener('abort', () => { aborted++; resolve() }, { once: true }))
+        await new Promise<void>((resolve) => { signal.addEventListener('abort', () => { aborted++; resolve() }, { once: true }) })
       }
       return { result: branch }
     } })
@@ -1456,7 +1608,7 @@ it('retains the latest 2,000 workflow origins in addition to active runs', async
       const origins = domain.table('origins')
       await origins.put(active.id, { tenantId: 'test', triggerId: 'fixture', source: 'schedule' })
       for (let index = 0; index <= 2001; index++) {
-        await origins.put('history-' + index, { tenantId: 'test', triggerId: 'fixture', source: 'schedule', createdAt: index + 1 })
+        await origins.put('history-' + String(index), { tenantId: 'test', triggerId: 'fixture', source: 'schedule', createdAt: index + 1 })
       }
       await origins.put('other-tenant', { tenantId: 'other', triggerId: 'fixture', source: 'schedule', createdAt: 1 })
     } finally { await domain.close() }

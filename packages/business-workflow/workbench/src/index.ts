@@ -34,6 +34,7 @@ import { FlowableClient, FlowableError, object, string } from './host/flowable.t
 import { runAnalysis } from './host/agent.ts'
 import { WorkflowActionRegistry, type WorkflowActionExecution } from './host/action-registry.ts'
 import { bridgeMcpActions } from './host/mcp-actions.ts'
+import { bridgePluginTools, pluginToolStartIssue, type PluginToolConfig } from './host/plugin-tools.ts'
 import { registerWecomActions } from './host/wecom.ts'
 import { registerFeishuActions } from './host/feishu.ts'
 import { triggerDomain } from './host/trigger-fields.ts'
@@ -57,7 +58,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /** Execution profile, tenant isolation, and worker deadlines. */
-export interface Config {
+export interface Config extends PluginToolConfig {
   /** Engine used for new ad hoc runs and newly published versions. */
   engine?: 'flowable' | 'typescript'
   /** Mount signature-verified workflow HTTP hooks on the running Web Server. */
@@ -106,6 +107,11 @@ export class BusinessWorkflows extends TypertRemoteService {
     maxSubworkflowDepth: z.natural().min(1).max(12).default(3),
     requireHumanBeforeWrite: z.boolean().default(true),
     mcpReadOnlyActions: z.array(z.string()).default([]),
+    pluginToolsMode: z.union(['installed-bundles', 'explicit', 'off'] as const).default('installed-bundles'),
+    pluginToolTrustedBundles: z.array(z.string().min(1).max(214)).default([]),
+    pluginToolInclude: z.array(z.string().min(1).max(256)).default([]),
+    pluginToolExclude: z.array(z.string().min(1).max(256)).default([]),
+    pluginToolReadOnlyActions: z.array(z.string().pattern(/^tool\.[a-z0-9._-]{1,123}$/u)).default([]),
     baseUrl: z.string().default(''), username: z.string().default(''), passwordEnv: z.string().default(''), tenantId: z.string().required(),
     requestTimeoutMs: z.natural().min(100).max(60000).required(), pollIntervalMs: z.natural().min(100).max(60000).required(),
     analysisTimeoutMs: z.natural().min(1000).max(3600000).required(), lockDurationMs: z.natural().min(1000).max(7200000).required(),
@@ -135,6 +141,7 @@ export class BusinessWorkflows extends TypertRemoteService {
     registerWecomActions(ctx)
     registerFeishuActions(ctx)
     bridgeMcpActions(ctx, this.config.mcpReadOnlyActions ?? [])
+    bridgePluginTools(ctx, config)
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(config.tenantId)) throw new Error('Workflow tenantId requires a lowercase deployment identifier')
     const { baseUrl, username, passwordEnv } = config
     if (baseUrl || username || passwordEnv || config.engine !== 'typescript') {
@@ -589,6 +596,31 @@ export class BusinessWorkflows extends TypertRemoteService {
     this.following.resume(agent)
   }
 
+  /** Dismiss one conversation's reminder while the engine keeps running.
+   * @param sessionId - current local initiating Session.
+   * @param id - owned process to stop following.
+   * @returns after the follow is absent.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async unfollowFromConversation(sessionId: SessionId, id: ProcessId): Promise<void> {
+    if (this.ctx.agents.currentInitiator()) throw new Error('WORKFLOW_UI_ACTION_REQUIRED')
+    await this.conversationProcess(sessionId, id)
+    await this.following.detachOne(sessionId, id)
+  }
+
+  /** Stop the conversation's run and close its reminder without delivering a cancellation notice.
+   * @param sessionId - current local initiating Session.
+   * @param id - owned process to stop.
+   * @returns the final engine state.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async cancelFromConversation(sessionId: SessionId, id: ProcessId): Promise<ProcessDetail> {
+    if (this.ctx.agents.currentInitiator()) throw new Error('WORKFLOW_UI_ACTION_REQUIRED')
+    await this.conversationProcess(sessionId, id)
+    const checkpoint = await this.following.cancelAndDetach(sessionId, id, () => this.stopRun(id))
+    return checkpoint ? this.nativeProcess(checkpoint) : this.detail(id)
+  }
+
   /** Open a conversation-owned review using its pinned draft and exact node input.
    * @param sessionId - local initiating Session.
    * @param id - process opened from that Session's review card.
@@ -705,6 +737,35 @@ export class BusinessWorkflows extends TypertRemoteService {
       await this.subPluginsHost.reconcile()
       return record
     })
+  }
+
+  /** Delete a saved, unpublished workflow after its automation rules have been removed.
+   * @param id - saved template identity.
+   * @param expectedRevision - revision the operator reviewed.
+   * @throws for Agent callers, stale revisions, an active publication, or any associated automation rule.
+   */
+  @Remote
+  async deleteTemplate(id: string, expectedRevision: number): Promise<void> {
+    if (this.ctx.agents.currentInitiator()) throw new Error('WORKFLOW_UI_ACTION_REQUIRED')
+    const triggers = this.triggerStore
+    const remove = () => this.serialCatalog(async () => {
+      const previous = this.template(id)
+      if (previous.revision !== expectedRevision) throw new Error('WORKFLOW_REVISION_CONFLICT')
+      if (previous.published) throw new Error('WORKFLOW_DELETE_PUBLISHED_FORBIDDEN')
+      if (triggers?.hasWorkflow(id)) throw new Error('WORKFLOW_DELETE_HAS_TRIGGERS')
+      const bindings = this.domain?.table('bindings')
+      if (!bindings) throw new Error('WORKFLOW_CATALOG_UNAVAILABLE')
+      await this.subPluginsHost.remove(id)
+      for (const [owner, binding] of bindings.entries()) {
+        if (binding.tenantId === previous.tenantId && binding.selection?.id === id) {
+          await bindings.put(owner, { ...binding, selection: null, revision: binding.revision + 1 })
+        }
+      }
+      await this.subPluginsHost.reconcile()
+      // Keep the template available for retry until cleanup succeeds.
+      await this.catalog.delete(id)
+    })
+    await (triggers ? triggers.serial(remove) : remove())
   }
 
   private template(id: string): WorkflowTemplate {
@@ -936,6 +997,10 @@ export class BusinessWorkflows extends TypertRemoteService {
     assertWorkflowDataFields(input)
     const inputJson = JSON.stringify(source.workflowId ? validateInputs(draft.inputs, input) : input)
     const subworkflows = pinSubworkflows(this.subPluginsHost, draft.id, graph, this.config.maxSubworkflowDepth ?? 3)
+    const pluginIssue = pluginToolStartIssue(this.actionRegistry, [graph, ...Object.values(subworkflows ?? {}).map(item => item.graph)])
+    if (pluginIssue && !this.nativeRuntime.hasRun(nativeWorkflowRunId(this.config.tenantId, request.requestId))) {
+      throw new Error(pluginIssue)
+    }
     return this.nativeProcess(await this.nativeRuntime.start({ ...request, inputJson, name: draft.name,
       workflowId: source.workflowId, workflowVersion: source.version, ownerSessionId: source.owner,
       graph, subworkflows }, signal))
@@ -1151,12 +1216,16 @@ export class BusinessWorkflows extends TypertRemoteService {
    */
   @Remote
   async cancel(id: ProcessId): Promise<ProcessDetail> {
-    if (isNativeRun(id)) {
-      const run = this.nativeProcess(await this.nativeRuntime.cancel(id))
-      const owner = run.ownerSessionId ? this.ctx.agents.get(brandString<SessionId>(run.ownerSessionId)) : undefined
-      if (owner) this.following.resume(owner)
-      return run
-    }
+    const checkpoint = await this.stopRun(id)
+    if (!checkpoint) return this.detail(id)
+    const run = this.nativeProcess(checkpoint)
+    const owner = run.ownerSessionId ? this.ctx.agents.get(brandString<SessionId>(run.ownerSessionId)) : undefined
+    if (owner) this.following.resume(owner)
+    return run
+  }
+
+  private async stopRun(id: ProcessId): Promise<WorkflowCheckpoint | undefined> {
+    if (isNativeRun(id)) return this.nativeRuntime.cancel(id)
     const row = await this.owned(id)
     if (!row.endTime) {
       const active = this.active.get(id)
@@ -1164,7 +1233,7 @@ export class BusinessWorkflows extends TypertRemoteService {
       await active?.done
       await this.api.request(`service/runtime/process-instances/${encode(id)}?deleteReason=DH_LOCAL_OPERATOR_CANCELED`, 'DELETE')
     }
-    return this.detail(id)
+    return undefined
   }
 
   private async owned(id: string): Promise<Record<string, unknown>> {

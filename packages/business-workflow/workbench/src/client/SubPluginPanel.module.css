@@ -2,56 +2,100 @@
   display: grid;
   gap: 16px;
   min-width: 0;
+  font-size: 13px;
+  line-height: 20px;
 }
 
-.panel h2, .panel h3, .controls p {
+.panel > p {
   margin: 0;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .card {
   display: grid;
   gap: 12px;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--dsw-alias-border-l3);
-  border-radius: 12px;
+  padding: 16px 18px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
 }
 
-.controls {
-  display: grid;
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 10px;
+}
+
+.cardHead h3 {
+  margin: 0;
   min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
 
-.row, .options {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 16px;
+.cardHead > span { flex: none; }
+
+.controls {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 
-.mode, .toggle {
+.row, .value {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
-.mode select {
-  min-height: 34px;
-  max-width: 100%;
-  padding: 4px 10px;
-  border: 1px solid var(--dsw-alias-border-l3);
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2);
-  color: inherit;
+.row {
+  justify-content: space-between;
+  min-height: 28px;
+  gap: 10px;
+}
+
+.row > span { min-width: 0; }
+
+.value {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.row button, .value > span { flex: none; }
+
+.mode {
+  box-sizing: border-box;
+  height: 28px;
+  min-width: 0;
+  max-width: 56%;
+  padding: 0 8px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
   font: inherit;
+  text-overflow: ellipsis;
 }
 
 .controls code {
-  font-size: 0.875em;
+  padding: 2px 6px;
+  background: var(--dsw-alias-bg-layer-1);
+  border-radius: var(--dsw-radius-xs);
+  font-size: 11px;
+  line-height: 16px;
 }
 
-.controls p { min-height: 0; }
+.controls > code { justify-self: start; max-width: 100%; }
+.controls p { margin: 0; }
+
+@media (pointer: coarse) {
+  .mode { height: 32px; font-size: 16px; }
+}

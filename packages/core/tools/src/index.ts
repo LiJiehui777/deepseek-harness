@@ -1,6 +1,7 @@
 /** Scoped tool contributions routed to the selected root registry, which answers lookups and dispatch. @module */
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
+import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import z from '@deepseek-ai/schemastery'
 import { AnonymousEntries, NamedEntries, ScopedLayers, scopeOf, scopeChainOf } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey, ScopeLayer } from '@deepseek-ai/dsh-scope'
@@ -10,7 +11,7 @@ import type { ToolRegistry, ToolBatchInput, ToolBatchResult } from './registry.t
 import './events.ts'
 import { projectToolSchema } from './schema.ts'
 import { RUN_CODE_NAME, ToolCompositionError, ToolNotFoundError } from './contracts.ts'
-import type { ToolDefinition, ToolGuidance, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial } from './contracts.ts'
+import type { ToolDefinition, ToolGuidance, ToolRestriction, ToolExecution, ToolExecutionResult, ToolGuard, ToolGuardDenial } from './contracts.ts'
 import { assertToolDefinition, collectToolCandidates, findToolCandidate, listToolCandidates, mergeToolCandidate, resolveToolCandidate, resolveToolList } from './entries.ts'
 import type { ToolCandidate, ToolSource } from './entries.ts'
 import type { ToolStep } from './step.ts'
@@ -100,6 +101,31 @@ interface RootSelection {
   registry: ToolRegistry | undefined
 }
 
+/** Loader identity captured from the context that registered a global tool. */
+export interface ToolRegistrationOrigin {
+  readonly entryId: string
+  readonly moduleName: string
+}
+
+/** A live, direct global registration that is independent of the model's selected root. */
+export interface GlobalToolRegistration {
+  readonly definition: Readonly<ToolDefinition>
+  readonly origin?: ToolRegistrationOrigin
+}
+
+interface LiveGlobalTool {
+  readonly registration: GlobalToolRegistration
+  readonly lifetime: AbortController
+}
+
+function registrationOrigin(ctx: Context): ToolRegistrationOrigin | undefined {
+  const entry: unknown = Reflect.get(ctx, Symbol.for('cordis.entry'))
+  if (!entry || typeof entry !== 'object' || !('id' in entry) || typeof entry.id !== 'string'
+    || !('options' in entry) || !entry.options || typeof entry.options !== 'object'
+    || !('name' in entry.options) || typeof entry.options.name !== 'string') return undefined
+  return Object.freeze({ entryId: entry.id, moduleName: entry.options.name })
+}
+
 class GuardLayer {
   readonly guards = new AnonymousEntries<ToolGuard>()
   isEmpty(): boolean { return this.guards.isEmpty() }
@@ -122,6 +148,7 @@ export class ToolsService extends Service implements ToolRegistry {
   /** Emit `tools/change` from this service's own context, which outlives a caller that unloads. */
   private readonly notifyChange = (): void => { this.ctx.emit('tools/change') }
   private readonly layers = new ScopedLayers(scope => new ToolLayer(scope), this.notifyChange)
+  private readonly globalTools = new WeakMap<ToolDefinition, LiveGlobalTool>()
   /** Root selections by scope key; ended scopes release theirs, while an unloaded selection stays recorded. */
   private readonly roots = new WeakMap<object, RootSelection>()
   /** The `roots` key of the unscoped selection, which serves every scope without its own. */
@@ -174,12 +201,12 @@ export class ToolsService extends Service implements ToolRegistry {
     })
     const guidance = tool.guidance
     if (guidance === undefined) {
-      return this.layers.effect(this.ctx, layer => layer.tools.insert(tool.name, tool), { label: 'tools.register()' })
+      return this.registerEntry(tool)
     }
     const section = guidance.section ?? `tool:${tool.name}`
     // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup; preserve the Cordis disposer identity
     return this.ctx.effect(function* (this: ToolsService) {
-      yield this.layers.effect(this.ctx, layer => layer.tools.insert(tool.name, tool), { label: 'tools.register()' })
+      yield this.registerEntry(tool)
       const tools = this.guidanceTools.get(section) ?? []
       this.guidanceTools.set(section, tools)
       tools.push(tool)
@@ -195,6 +222,61 @@ export class ToolsService extends Service implements ToolRegistry {
         text: context => this.guidanceText(tools, guidance, context),
       })
     }.bind(this), 'tools.register()')
+  }
+
+  private registerEntry(tool: ToolDefinition): () => void {
+    const ctx = this.ctx
+    const origin = scopeOf(ctx) === undefined ? registrationOrigin(ctx) : undefined
+    return this.layers.effect(ctx, (layer) => {
+      const dispose = layer.tools.insert(tool.name, tool)
+      if (layer !== this.layers.global) return dispose
+      const lifetime = new AbortController()
+      const registration = Object.freeze({ definition: tool, ...(origin && { origin }) })
+      this.globalTools.set(tool, { registration, lifetime })
+      return () => {
+        dispose()
+        this.globalTools.delete(tool)
+        lifetime.abort()
+      }
+    }, { label: 'tools.register()' })
+  }
+
+  /**
+   * Inspect direct, unscoped tool registrations for Host integrations.
+   * @returns current registrations in insertion order, including their Loader origin when available.
+   */
+  listGlobalRegistrations(): readonly GlobalToolRegistration[] {
+    return [...this.layers.global.tools.values()].flatMap((definition) => {
+      const live = this.globalTools.get(definition)
+      return live === undefined ? [] : [live.registration]
+    })
+  }
+
+  /**
+   * Execute one live global registration through the standalone tool pipeline.
+   * @param registration - the exact registration issued by this service.
+   * @param input - standalone call identity, arguments, and cancellation.
+   * @returns the canonical result and whether pre-execution permitted dispatch.
+   * @throws {ToolNotFoundError} when this registration is no longer owned by the global table.
+   */
+  async executeGlobalRegistration(registration: GlobalToolRegistration, input: {
+    callId: ToolCallId
+    arguments: unknown
+    signal: AbortSignal
+  }): Promise<{ result: ToolExecutionResult; dispatched: boolean }> {
+    const name = registration.definition.name
+    const definition = this.layers.global.tools.get(name)
+    const live = definition === undefined ? undefined : this.globalTools.get(definition)
+    if (definition === undefined || live?.registration !== registration) throw new ToolNotFoundError(name)
+    const pipeline = new ToolExecutionPipeline(this.ctx, {
+      get: called => called === name && this.globalTools.get(definition) === live ? definition : undefined,
+    })
+    const prepared = await pipeline.prepare({
+      ...input, name, signal: AbortSignal.any([input.signal, live.lifetime.signal]),
+    })
+    const dispatched = prepared.kind === 'dispatch'
+    const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
+    return { result: await pipeline.complete(prepared.exec, outcome), dispatched }
   }
 
   /**

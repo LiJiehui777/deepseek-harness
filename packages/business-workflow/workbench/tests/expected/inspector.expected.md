@@ -1,37 +1,12 @@
 - complementary "节点设置":
-  - text: 节点设置
-  - heading "DH 分析" [level=3]
-  - text: 步骤 04
-  - region "基础信息":
-    - heading "基础信息" [level=4]
-    - text: 节点名称
-    - textbox "节点名称": DH 分析数据差异
+  - textbox "节点名称": DH 分析数据差异
+  - text: DH 分析
   - region "执行配置":
-    - heading "执行配置" [level=4]
-    - text: 任务说明 / 判断规则
-    - textbox "任务说明 / 判断规则": 核对输入资料，并给出有依据的建议。
-    - paragraph: 写清楚分析目标、依据和需要输出的内容。
-  - region "输入数据":
-    - heading "输入数据" [level=4]
-    - text: 输入来源节点
-    - combobox "输入来源节点":
-      - option "流程启动参数"
-      - option "开始"
-      - option "读取 MES 入库数据"
-      - option "SDCC · 查询维护数据" [selected]
-    - text: 输出字段名
-    - textbox "输出字段名": result
-    - paragraph: 填写上游输出中的字段，例如 result 或 result.requires_review。
-  - region "后续步骤":
-    - heading "后续步骤" [level=4]
-    - text: 下一节点
-    - combobox "下一节点":
-      - option "未选择"
-      - option "审核拟修改内容" [selected]
-      - option "同步已审核数据到 EIP"
-      - option "等待 EIP 数据到达"
-      - option "核对 EIP 数据"
-      - option "回填维护台账"
-      - option "结束"
+    - text: AI 任务说明
+    - textbox "AI 任务说明":
+      - /placeholder: 例如：汇总异常记录，按严重程度排序，并给出处理建议
+      - text: 核对输入资料，并给出有依据的建议。
+  - group: 数据配置
+  - group: 连接与高级设置
   - text: 草稿修改不会自动发布
   - button "删除节点"

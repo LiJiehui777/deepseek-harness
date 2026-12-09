@@ -817,3 +817,86 @@ describe('AgentToolRegistry', () => {
     expect((await run(before)).error).toMatchObject({ message: 'unknown tool "offered"', info: { code: 'UNKNOWN_TOOL' } })
   })
 })
+
+describe('direct global registrations', () => {
+  it('keeps scoped tools and includes out of Host discovery and invokes the registration with normal policy', async () => {
+    const ctx = await mount({ root: false })
+    const root = tool(RUN_CODE_NAME)
+    ctx.tools.setRoot({
+      get: name => name === root.name ? root : undefined,
+      getAll: () => [root],
+      register: () => () => {},
+      include: () => () => {},
+    })
+    const { scope } = await agentScope(ctx, 'scoped')
+    scope.ctx.tools.register(tool('private'))
+    ctx.tools.include({ get: name => name === 'included' ? tool('included') : undefined, getAll: () => [tool('included')] })
+    const context = ctx.extend({ [Symbol.for('cordis.entry')]: { id: 'fixture:plugin', options: { name: 'workflow-fixture' } } })
+    const handler = vi.fn(() => Promise.resolve('ran:fixture_call'))
+    const definition = { ...tool('fixture_call'), execute: handler }
+    context.tools.register(definition)
+    const [registration] = ctx.tools.listGlobalRegistrations()
+    if (!registration) throw new Error('Expected a direct tool registration')
+    expect(ctx.tools.listGlobalRegistrations()).toEqual([{
+      origin: { entryId: 'fixture:plugin', moduleName: 'workflow-fixture' }, definition,
+    }])
+    expect(names(ctx.tools.getAll())).toEqual([RUN_CODE_NAME])
+
+    let decision: 'deny' | 'ask' | 'allow' = 'deny'
+    ctx.on('tools/pre-execute', async (execution, next) => {
+      if (execution.name !== 'fixture_call' || decision === 'allow') return next()
+      return { kind: decision, reason: 'Fixture permission' }
+    })
+    const post = vi.fn(() => undefined)
+    ctx.on('tools/result', post)
+    const request = { callId: brandString<ToolCallId>('workflow-call'), arguments: {}, signal }
+    await expect(ctx.tools.executeGlobalRegistration(registration, request)).resolves.toMatchObject({
+      dispatched: false, result: { isError: true, error: { message: 'Fixture permission' } },
+    })
+    decision = 'ask'
+    await expect(ctx.tools.executeGlobalRegistration(registration, request)).resolves.toMatchObject({
+      dispatched: false, result: { isError: true, error: { info: { code: 'APPROVAL_UNAVAILABLE' } } },
+    })
+    decision = 'allow'
+    const unguard = ctx.tools.guard(() => 'Fixture guard')
+    await expect(ctx.tools.executeGlobalRegistration(registration, request)).resolves.toMatchObject({
+      dispatched: false, result: { isError: true, error: { message: 'Fixture guard' } },
+    })
+    expect(handler).not.toHaveBeenCalled()
+    unguard()
+    await expect(ctx.tools.executeGlobalRegistration(registration, request)).resolves.toMatchObject({
+      dispatched: true, result: { isError: false, value: 'ran:fixture_call' },
+    })
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledTimes(4)
+  })
+
+  it('revokes the exact registration even when the same definition is registered again', async () => {
+    const ctx = await mount()
+    const handler = vi.fn(() => Promise.resolve('ran:fixture_call'))
+    const definition = { ...tool('fixture_call'), execute: handler }
+    const dispose = ctx.tools.register(definition)
+    const [registration] = ctx.tools.listGlobalRegistrations()
+    if (!registration) throw new Error('Expected a direct tool registration')
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    ctx.on('tools/pre-execute', async (_execution, next) => {
+      entered.resolve(undefined)
+      await release.promise
+      return next()
+    })
+    const input = { callId: brandString<ToolCallId>('workflow-call'), arguments: {}, signal }
+    const pending = ctx.tools.executeGlobalRegistration(registration, input)
+    await entered.promise
+    dispose()
+    ctx.tools.register(definition)
+    release.resolve(undefined)
+    await expect(pending).resolves.toMatchObject({ result: { isError: true } })
+    await expect(ctx.tools.executeGlobalRegistration(registration, input)).rejects.toMatchObject({ code: 'UNKNOWN_TOOL' })
+    const [replacement] = ctx.tools.listGlobalRegistrations()
+    if (!replacement) throw new Error('Expected a replacement registration')
+    expect(replacement).not.toBe(registration)
+    expect(handler).not.toHaveBeenCalled()
+    await expect(ctx.tools.executeGlobalRegistration(replacement, input)).resolves.toMatchObject({ result: { isError: false } })
+  })
+})

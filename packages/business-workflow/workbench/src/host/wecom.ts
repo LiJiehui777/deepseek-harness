@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-cli-account'
 import { object } from './flowable.ts'
 import { WorkflowActionError } from './action-registry.ts'
+import { connectorParameterProperties } from '../shared/connector-parameters.ts'
 
 const provider = '@deepseek-ai/dsh-wecom'
 const pending = ['proceed'] as const
@@ -114,8 +115,8 @@ export function registerWecomActions(ctx: Context): void {
   const result = (fields: object) => ({ type: 'object', properties: { result: fields }, required: ['result'] })
   ctx.workflowActions.register({ ...read, id: 'wecom.todos.list', legacyFlowable: true, defaultParams: {},
     title: { zh: '企业微信 · 读取未完成待办', en: 'WeCom · Read pending todos' },
-    description: { zh: '读取一页未完成待办，默认 10 条，最多 20 条，支持分页游标', en: 'Read a page of 10–20 pending todos, with an optional cursor (default 10)' },
-    inputSchema: { type: 'object', properties: { limit: { type: 'integer', default: 10 }, cursor: text }, additionalProperties: false },
+    description: { zh: '读取一页未完成待办，默认 10 条，最多 20 条，支持分页游标', en: 'Read a page of pending todos. The default is 10 and the maximum is 20.' },
+    inputSchema: { type: 'object', properties: connectorParameterProperties('wecom.todos.list'), additionalProperties: false },
     outputSchema: result({ type: 'object', properties: {
       items: { type: 'array', items: todoSchema }, has_more: flag, next_cursor: text, truncated: flag, reference_only: flag,
     } }),
@@ -124,14 +125,14 @@ export function registerWecomActions(ctx: Context): void {
   ctx.workflowActions.register({ ...read, id: 'wecom.todos.get',
     title: { zh: '企业微信 · 查询待办详情', en: 'WeCom · Read todo details' },
     description: { zh: '按待办 ID 读取详情和当前状态', en: 'Read details and current status by todo ID' },
-    inputSchema: { type: 'object', properties: { todo_id: text }, required: ['todo_id'], additionalProperties: false },
+    inputSchema: { type: 'object', properties: connectorParameterProperties('wecom.todos.get'), required: ['todo_id'], additionalProperties: false },
     outputSchema: result(todoSchema),
     execute: (input, { signal }) => readTodo(ctx, input, signal),
   })
   ctx.workflowActions.register({ ...read, id: 'wecom.todos.create', sideEffect: 'write', replayOnRestart: false,
     title: { zh: '企业微信 · 创建个人待办', en: 'WeCom · Create a personal todo' },
     description: { zh: '以已授权的企微账号创建一条个人待办', en: 'Create one personal todo for the authorized account' },
-    inputSchema: { type: 'object', properties: { title: text, description: text }, required: ['title'], additionalProperties: false },
+    inputSchema: { type: 'object', properties: connectorParameterProperties('wecom.todos.create'), required: ['title'], additionalProperties: false },
     outputSchema: result({ type: 'object', properties: { success: flag, todo_id: text, title: text }, required: ['success', 'todo_id', 'title'] }),
     execute: (input, { signal }) => createTodo(ctx, input, signal),
   })

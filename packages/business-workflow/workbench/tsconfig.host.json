@@ -37,6 +37,9 @@
       "path": "../../mcp/mcp-manager"
     },
     {
+      "path": "../../boot/plugin-manager"
+    },
+    {
       "path": "../../credentials/credentials"
     },
     {
@@ -72,6 +75,7 @@
   ],
   "include": [
     "src/host",
-    "src/shared"
+    "src/shared",
+    "src/client/variable-tokens.ts"
   ]
 }

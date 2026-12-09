@@ -1,6 +1,7 @@
 /** Constrained actions using the official Feishu plugin's authorized CLI account. */
 import type { Context } from '@deepseek-ai/cordis'
 import { WorkflowActionError } from './action-registry.ts'
+import { connectorParameterProperties } from '../shared/connector-parameters.ts'
 
 const provider = '@deepseek-ai/dsh-feishu'
 const readonlyFailure = 'FEISHU_WORKFLOW_READ_FAILED'
@@ -143,7 +144,7 @@ export function registerFeishuActions(ctx: Context): void {
   ctx.workflowActions.register({ ...read, id: 'feishu.tasks.list', defaultParams: {},
     title: { zh: '飞书 · 读取未完成任务', en: 'Feishu · Read incomplete tasks' },
     description: { zh: '读取当前账号一页未完成任务，每页最多 20 条', en: 'Read up to 20 incomplete tasks for the authorized account' },
-    inputSchema: { type: 'object', properties: { limit: { type: 'integer', default: 10 }, cursor: text }, additionalProperties: false },
+    inputSchema: { type: 'object', properties: connectorParameterProperties('feishu.tasks.list'), additionalProperties: false },
     outputSchema: result({ type: 'object', properties: { items: { type: 'array', items: task },
       next_cursor: text, has_more: { type: 'boolean' }, truncated: { type: 'boolean' } }, required: ['items', 'next_cursor', 'has_more'] }),
     execute: (input, { signal }) => listTasks(ctx, input, signal),
@@ -151,7 +152,7 @@ export function registerFeishuActions(ctx: Context): void {
   ctx.workflowActions.register({ ...read, id: 'feishu.doc.read',
     title: { zh: '飞书 · 读取文档', en: 'Feishu · Read a document' },
     description: { zh: '按文档编号或链接获取脱敏 Markdown 文本', en: 'Read redacted Markdown by document ID or link' },
-    inputSchema: { type: 'object', properties: { document: text }, required: ['document'], additionalProperties: false },
+    inputSchema: { type: 'object', properties: connectorParameterProperties('feishu.doc.read'), required: ['document'], additionalProperties: false },
     outputSchema: result({ type: 'object', properties: { document_id: text, content: text, truncated: { type: 'boolean' } },
       required: ['document_id', 'content', 'truncated'] }),
     execute: (input, { signal }) => readDocument(ctx, input, signal),
@@ -159,7 +160,7 @@ export function registerFeishuActions(ctx: Context): void {
   ctx.workflowActions.register({ ...read, id: 'feishu.tasks.create', sideEffect: 'write', replayOnRestart: false,
     title: { zh: '飞书 · 创建个人任务', en: 'Feishu · Create a personal task' },
     description: { zh: '用当前授权账号创建一条个人任务', en: 'Create a personal task with the authorized account' },
-    inputSchema: { type: 'object', properties: { summary: text, description: text }, required: ['summary'], additionalProperties: false },
+    inputSchema: { type: 'object', properties: connectorParameterProperties('feishu.tasks.create'), required: ['summary'], additionalProperties: false },
     outputSchema: result(task), execute: (input, { signal, stepKey }) => createTask(ctx, input, signal, stepKey),
   })
 }

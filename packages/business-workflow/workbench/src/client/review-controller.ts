@@ -7,6 +7,8 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
 import type { RemoteWatch, WatchFactory } from './remote-watch.ts'
 import type { ConversationReviews, ConversationReviewTask, ConversationReviewDetail, HumanReviewDecision, ProcessDetail, ProcessId, RetryWorkflowStepOptions, WorkItemId } from '../shared/runtime.ts'
 
+type CloseProcessAction = 'unfollow' | 'cancel'
+
 /** One conversation's pending reviews and selected, task-addressed detail. */
 export interface ReviewState {
   inbox: ConversationReviews | null
@@ -17,6 +19,7 @@ export interface ReviewState {
   detailError: boolean
   submitError: 'stale' | 'unconfirmed' | 'comment' | 'fields' | 'target' | null
   followError: boolean
+  processActionError: { id: ProcessId; action: CloseProcessAction } | null
   decision: 'approved' | 'rejected' | 'reworked' | null
   progress: { id: ProcessId; detail: ProcessDetail | null; error: string } | null
 }
@@ -28,6 +31,8 @@ export interface ReviewFace {
   closeReview: () => void
   decideReview: (approved: boolean, decision?: HumanReviewDecision) => void
   followProcess: (id: ProcessId) => void
+  unfollowProcess: (id: ProcessId) => void
+  cancelProcess: (id: ProcessId) => void
   retryProgress: (id: ProcessId, receipt: WorkItemId, options: RetryWorkflowStepOptions) => void
   openProgress: (id: ProcessId) => void
   closeProgress: () => void
@@ -48,11 +53,13 @@ const submitError = (error: unknown): NonNullable<ReviewState['submitError']> =>
 /** Serialize reads and decisions, ignore replaced selections, and drain accepted work at disposal. */
 export class ReviewController {
   private readonly store = createSnapshotStore<ReviewState>({ inbox: null, selected: null, detail: null,
-    busy: false, inboxError: '', detailError: false, submitError: null, followError: false, decision: null, progress: null })
+    busy: false, inboxError: '', detailError: false, submitError: null, followError: false, processActionError: null,
+    decision: null, progress: null })
   private operation: Promise<void> | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private ready = false
   private readinessVersion = 0
+  private inboxVersion = 0
   private closed = false
   private streaming = false
   private observation: RemoteWatch | undefined
@@ -94,8 +101,9 @@ export class ReviewController {
     if (!this.isCurrentRead(version)) return Promise.resolve()
     this.streaming = true
     clearTimeout(this.timer)
+    const inboxVersion = this.inboxVersion
     return this.enqueue(async () => {
-      if (!this.isCurrentRead(version)) return
+      if (!this.isCurrentRead(version) || inboxVersion !== this.inboxVersion) return
       this.acceptInbox(inbox)
       if (inbox.error) return
       await this.readReview(version, false)
@@ -133,6 +141,8 @@ export class ReviewController {
       },
       closeProgress: () => { this.store.update((state) => { state.progress = null }) },
       followProcess: (id) => { this.follow(id) },
+      unfollowProcess: (id) => { this.closeProcess(id, 'unfollow') },
+      cancelProcess: (id) => { this.closeProcess(id, 'cancel') },
     }
   }
 
@@ -174,7 +184,10 @@ export class ReviewController {
     this.store.update((state) => {
       state.inbox = inbox
       state.inboxError = inbox.error
-      if (!inbox.error && reconcileSubmission) state.followError = false
+      if (!inbox.error && reconcileSubmission) {
+        state.followError = false
+        state.processActionError = null
+      }
       if (inbox.error && state.progress) state.progress.error = inbox.error
     })
   }
@@ -268,6 +281,36 @@ export class ReviewController {
         return
       }
       await this.read()
+    })
+  }
+
+  private closeProcess(id: ProcessId, action: CloseProcessAction): void {
+    if (!this.canRead() || this.store.getSnapshot().busy) return
+    this.store.update((state) => { state.processActionError = null })
+    this.write(async () => {
+      try {
+        if (action === 'cancel') unwrap(await this.api.cancelFromConversation(this.sessionId, id))
+        else unwrap(await this.api.unfollowFromConversation(this.sessionId, id))
+      } catch {
+        if (!this.closed) this.store.update((state) => { state.processActionError = { id, action } })
+        return
+      }
+      if (this.closed) return
+      this.store.update((state) => {
+        if (state.progress?.id === id) state.progress = null
+        const inbox = state.inbox
+        if (!inbox) return
+        inbox.following = inbox.following.filter(value => value.processId !== id)
+        if (action === 'cancel') {
+          const remaining = inbox.items.filter(value => value.processId !== id)
+          inbox.total -= inbox.items.length - remaining.length
+          inbox.items = remaining
+        }
+      })
+      if (action === 'cancel') this.onDecision()
+      await this.read()
+      // Frames queued during the write predate the refreshed inbox.
+      this.inboxVersion++
     })
   }
 

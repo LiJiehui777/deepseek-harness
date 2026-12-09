@@ -2,8 +2,8 @@
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { advancePreview, copyDraft, draftNode, createNode, createTemplate, insertNode, removeNode, startPreview, validateDraft } from '../shared/draft.ts'
-import { canConnectWorkflow, setWorkflowPositions, type WorkflowOutlet } from '../shared/layout.ts'
+import { copyDraft, draftNode, createNode, createTemplate, insertNode, removeNode, serializeDraft, validateDraft } from '../shared/draft.ts'
+import { canConnectWorkflow, canvasNodeWidth, setWorkflowPositions, type WorkflowOutlet } from '../shared/layout.ts'
 import { createEngineCheckDraft } from '../shared/engine-check.ts'
 import { parseDraft } from '../shared/draft.ts'
 import type { WorkflowTemplate } from '../shared/runtime.ts'
@@ -11,23 +11,58 @@ import { emptyDebugState, readDebugSample } from '../shared/debug-samples.ts'
 import type { DraftDebugState, NodeTestRecord } from '../shared/debug-samples.ts'
 import type { WorkbenchKey } from './locales.ts'
 import { patchOutlet } from '../shared/draft-controls.ts'
-import type { DraftIssue, DraftNode, NodeKind, PreviewDecision, PreviewRun, View, WorkflowDraft, WorkflowInputField, WorkflowPosition } from '../shared/types.ts'
+import type { DraftIssue, DraftNode, NodeKind, View, WorkflowDraft, WorkflowInputField, WorkflowPosition } from '../shared/types.ts'
 
-interface State {
+interface EditSnapshot {
+  draft: WorkflowDraft
+  selectedNode: string
+}
+
+interface EditHistory {
+  undo: EditSnapshot[]
+  redo: EditSnapshot[]
+}
+
+interface SavedBase {
+  revision: number
+  draftJson: string
+}
+
+const historyLimit = 24
+const builtinDraftIds = new Set(['eip', 'report', 'engine-check', 'wecom-todos', 'wecom-todos-demo'])
+
+/** Identify the examples supplied by the workbench before any local edits. */
+export function isBuiltinWorkflowDraft(id: string): boolean {
+  return builtinDraftIds.has(id)
+}
+
+function serializeDraftMatches(draft: WorkflowDraft, submitted: string): boolean {
+  try { return serializeDraft(draft) === submitted }
+  catch { return false }
+}
+
+/** Local draft workspace state shared by the list and editor. */
+export interface WorkbenchState {
   view: View
   drafts: WorkflowDraft[]
-  revision: number
+  saved: Record<string, SavedBase>
+  history: Record<string, EditHistory>
   debug: Record<string, DraftDebugState>
   selectedId: string
   selectedNode: string
-  runs: PreviewRun[]
-  selectedRun: string
   issues: DraftIssue[] | null
   notice: 'imported' | 'exported' | 'invalidImport' | null
 }
+type State = WorkbenchState
+
 type Actions = {
   openSaved(draft: State, record: WorkflowTemplate): void
-  editInputs(draft: State, fields: WorkflowInputField[]): void
+  recordSaved(draft: State, record: WorkflowTemplate, submittedJson: string): void
+  deleteDraft(draft: State, id: string): void
+  forgetDeleted(draft: State, id: string): void
+  undo(draft: State): void
+  redo(draft: State): void
+  editSettings(draft: State, fields: WorkflowInputField[], description: string): void
   view(draft: State, view: View): void
   open(draft: State, id: string): void
   selectNode(draft: State, id: string): void
@@ -46,10 +81,6 @@ type Actions = {
   validate(draft: State): void
   importDraft(draft: State, value: WorkflowDraft): void
   notice(draft: State, value: State['notice']): void
-  preview(draft: State, conditionPasses: boolean): void
-  selectRun(draft: State, id: string): void
-  advance(draft: State, id: string, decision: PreviewDecision): void
-  stop(draft: State, id: string): void
 }
 
 /** Create the registration-owned draft and preview store; it does not persist or execute business tasks. */
@@ -98,6 +129,7 @@ export function createWorkbenchStore(t: Translate<WorkbenchKey>): EngineStoreHan
     field: 'result.requires_review', otherwise: 'wecom-todos-demo-5' })
   draftNode(demo, 'wecom-todos-demo-4').source = 'wecom-todos-demo-2'
   draftNode(demo, 'wecom-todos-demo-5').source = 'wecom-todos-demo-2'
+  const samples = [eip, report, engineSample, wecom, demo]
   const selected = (state: State): WorkflowDraft => {
     const value = state.drafts.find(item => item.id === state.selectedId)
     if (!value) throw new Error('workflow-draft-missing')
@@ -108,31 +140,87 @@ export function createWorkbenchStore(t: Translate<WorkbenchKey>): EngineStoreHan
     state.issues = null
     state.notice = null
   }
+  const edit = (state: State, value: WorkflowDraft): void => {
+    const current = selected(state)
+    if (JSON.stringify(current) === JSON.stringify(value)) return
+    const previous = Object.hasOwn(state.history, current.id) ? state.history[current.id]?.undo ?? [] : []
+    const undo = [...previous.slice(1 - historyLimit), { draft: copyDraft(current), selectedNode: state.selectedNode }]
+    state.history = { ...state.history, [current.id]: { undo, redo: [] } }
+    replace(state, value)
+  }
+  const restore = (state: State, from: 'undo' | 'redo', to: 'undo' | 'redo'): void => {
+    const history = Object.hasOwn(state.history, state.selectedId) ? state.history[state.selectedId] : undefined
+    const snapshot = history?.[from].pop()
+    if (!history || !snapshot) return
+    history[to].push({ draft: copyDraft(selected(state)), selectedNode: state.selectedNode })
+    replace(state, snapshot.draft)
+    state.selectedNode = snapshot.selectedNode
+  }
   const open = (state: State, value: WorkflowDraft): void => {
-    state.revision = 0
     state.selectedId = value.id
     state.selectedNode = draftNode(value).id
     state.view = 'editor'
     state.issues = null
     state.notice = null
   }
+  const forgetDeleted = (state: State, id: string): void => {
+    const sample = samples.find(item => item.id === id)
+    const index = state.drafts.findIndex(item => item.id === id)
+    if (index >= 0) {
+      if (sample) state.drafts[index] = copyDraft(sample)
+      else state.drafts.splice(index, 1)
+    }
+    const retain = ([key]: [string, unknown]) => key !== id
+    state.saved = Object.fromEntries(Object.entries(state.saved).filter(retain))
+    state.history = Object.fromEntries(Object.entries(state.history).filter(retain))
+    state.debug = Object.fromEntries(Object.entries(state.debug).filter(retain))
+    if (state.selectedId === id) {
+      const first = state.drafts[0] ?? eip
+      if (state.drafts.length === 0) state.drafts.push(copyDraft(first))
+      open(state, first)
+      state.view = 'flows'
+    }
+  }
   const updateDebug = (state: State, draftId: string, edit: (debug: DraftDebugState) => DraftDebugState): void => {
     const current = Object.hasOwn(state.debug, draftId) ? state.debug[draftId] : undefined
     state.debug = { ...state.debug, [draftId]: edit(current ?? emptyDebugState) }
   }
   return defineStore({
-    init: (): State => ({ view: 'flows', revision: 0, drafts: [eip, report, engineSample, wecom, demo], selectedId: eip.id,
-      selectedNode: draftNode(eip).id, debug: {}, runs: [], selectedRun: '', issues: null, notice: null }),
+    init: (): State => ({ view: 'flows', saved: {}, history: {}, drafts: samples.map(copyDraft), selectedId: eip.id,
+      selectedNode: draftNode(eip).id, debug: {}, issues: null, notice: null }),
     actions: {
       openSaved: (d, record) => {
         const value = parseDraft(record.draftJson)
         const index = d.drafts.findIndex(item => item.id === value.id)
-        if (index < 0) d.drafts.push(value)
-        else d.drafts[index] = value
+        const current = d.drafts[index]
+        const base = Object.hasOwn(d.saved, value.id) ? d.saved[value.id] : undefined
+        if (current && base && JSON.stringify(current) !== base.draftJson) {
+          open(d, current)
+          return
+        }
+        if (!current) d.drafts.push(value)
+        else if (JSON.stringify(value) !== JSON.stringify(current)) {
+          d.drafts[index] = value
+          d.history = Object.fromEntries(Object.entries(d.history).filter(([id]) => id !== value.id))
+        }
+        d.saved = { ...d.saved, [value.id]: { revision: record.revision, draftJson: JSON.stringify(value) } }
         open(d, value)
-        d.revision = record.revision
       },
-      editInputs: (d, fields) => { replace(d, { ...selected(d), inputs: fields }) },
+      recordSaved: (d, record, submittedJson) => {
+        const value = parseDraft(record.draftJson)
+        const index = d.drafts.findIndex(item => item.id === value.id)
+        const current = d.drafts[index]
+        // A submitted snapshot can finish saving while the operator is still editing it.
+        if (current && serializeDraftMatches(current, submittedJson)) d.drafts[index] = value
+        d.saved = { ...d.saved, [value.id]: { revision: record.revision, draftJson: JSON.stringify(value) } }
+      },
+      deleteDraft: (d, id) => {
+        if (!isBuiltinWorkflowDraft(id) && !Object.hasOwn(d.saved, id)) forgetDeleted(d, id)
+      },
+      forgetDeleted,
+      undo: (d) => { restore(d, 'undo', 'redo') },
+      redo: (d) => { restore(d, 'redo', 'undo') },
+      editSettings: (d, inputs, description) => { edit(d, { ...selected(d), inputs, description }) },
       view: (d, view: View) => { d.view = view },
       open: (d, id: string) => { const value = d.drafts.find(item => item.id === id); if (value) open(d, value) },
       selectNode: (d, id: string) => { d.selectedNode = id },
@@ -150,20 +238,20 @@ export function createWorkbenchStore(t: Translate<WorkbenchKey>): EngineStoreHan
         d.drafts.push(value)
         open(d, value)
       },
-      editDraft: (d, patch: Pick<WorkflowDraft, 'name' | 'description'>) => { replace(d, { ...selected(d), ...patch }) },
+      editDraft: (d, patch: Pick<WorkflowDraft, 'name' | 'description'>) => { edit(d, { ...selected(d), ...patch }) },
       editNode: (d, patch: Partial<Omit<DraftNode, 'id' | 'kind'>>) => {
         const draft = selected(d)
         const selectedNode = draft.nodes.find(node => node.id === d.selectedNode)
         const peer = selectedNode?.kind === 'parallel' ? patch.joinNodeId : selectedNode?.kind === 'join' ? patch.parallelNodeId : undefined
         if (!selectedNode || peer === undefined) {
-          replace(d, { ...draft, nodes: draft.nodes.map(node => node.id === d.selectedNode ? { ...node, ...patch } : node) })
+          edit(d, { ...draft, nodes: draft.nodes.map(node => node.id === d.selectedNode ? { ...node, ...patch } : node) })
           return
         }
         const reciprocal = selectedNode.kind === 'parallel' ? 'parallelNodeId' : 'joinNodeId'
         const owned = selectedNode.kind === 'parallel' ? 'joinNodeId' : 'parallelNodeId'
         const previous = selectedNode[owned]
         const displaced = draft.nodes.find(node => node.id === peer)?.[reciprocal]
-        replace(d, { ...draft, nodes: draft.nodes.map((node) => {
+        edit(d, { ...draft, nodes: draft.nodes.map((node) => {
           if (node.id === selectedNode.id) return { ...node, ...patch }
           if (node.id === peer) return { ...node, [reciprocal]: selectedNode.id }
           if (node.id === previous) return { ...node, [reciprocal]: '' }
@@ -171,39 +259,44 @@ export function createWorkbenchStore(t: Translate<WorkbenchKey>): EngineStoreHan
           return node
         }) })
       },
-      moveNodes: (d, points) => { replace(d, setWorkflowPositions(selected(d), points)) },
+      moveNodes: (d, points) => { edit(d, setWorkflowPositions(selected(d), points)) },
       connectNodes: (d, source, outlet, target) => {
         const value = selected(d)
         if (!canConnectWorkflow(value, source, outlet, target)) return
         const nodes = value.nodes.map(node => node.id === source ? { ...node, ...patchOutlet(node, outlet, target) } : node)
-        replace(d, { ...value, nodes })
+        edit(d, { ...value, nodes })
       },
       add: (d, kind: NodeKind, point?: WorkflowPosition) => {
         const value = selected(d)
-        if (value.nodes.length >= 64 || kind === 'start' || kind === 'end') return
+        const count = kind === 'parallel' ? 2 : 1
+        if (value.nodes.length + count > 64 || kind === 'start' || kind === 'end') return
         const node = createNode(randomUUID(), kind, t('newNode', { kind: t(kind === 'action' ? 'kind.action' : kind) }))
         if (kind === 'agent') node.instruction = t('defaultAgent')
         if (kind === 'condition') node.instruction = t('defaultCondition')
         if (kind === 'human') node.role = t('reviewer')
         if (kind === 'foreach') node.bodyKind = 'action'
-        if (kind === 'parallel') node.branches = [1, 2].map(index => ({
-          id: randomUUID().slice(0, 8), label: t('parallelBranchName', { count: index }), next: '',
-        }))
-        const changed = point ? setWorkflowPositions({ ...value, nodes: [...value.nodes, node] }, { [node.id]: point })
-          : insertNode(value, node, d.selectedNode)
-        if (changed !== value) { replace(d, changed); d.selectedNode = node.id }
+        const changed = point ? { ...value, nodes: [...value.nodes, node] } : insertNode(value, node, d.selectedNode)
+        if (changed === value) return
+        let graph = changed
+        const positions: Record<string, WorkflowPosition> = point ? { [node.id]: point } : {}
+        if (kind === 'parallel') {
+          const fork = draftNode(changed, node.id)
+          const join = { ...createNode(randomUUID(), 'join', t('join')), parallelNodeId: fork.id, next: fork.next }
+          const branches = [1, 2].map(index => ({ id: randomUUID().slice(0, 8), label: t('parallelBranchName', { count: index }), next: join.id }))
+          const nodes = changed.nodes.flatMap(item => item.id === fork.id
+            ? [{ ...fork, next: '', source: '', field: '', joinNodeId: join.id, branches }, join] : [item])
+          graph = { ...changed, nodes }
+          if (point) positions[join.id] = { x: point.x + 2 * canvasNodeWidth, y: point.y }
+        }
+        edit(d, point ? setWorkflowPositions(graph, positions) : graph)
+        d.selectedNode = node.id
       },
       remove: (d) => {
         const id = d.selectedNode
         const before = selected(d)
         const value = removeNode(before, id)
         if (value === before) return
-        updateDebug(d, before.id, (debug) => {
-          const pinnedOutputs = Object.fromEntries(Object.entries(debug.pinnedOutputs).filter(([key]) => key !== id))
-          const lastTests = Object.fromEntries(Object.entries(debug.lastTests).filter(([key]) => key !== id))
-          return { ...debug, pinnedOutputs, lastTests }
-        })
-        replace(d, value)
+        edit(d, value)
         d.selectedNode = draftNode(value).id
       },
       editTestInputs: (d, draftId, inputsJson) => { updateDebug(d, draftId, debug => ({ ...debug, inputsJson })) },
@@ -230,22 +323,6 @@ export function createWorkbenchStore(t: Translate<WorkbenchKey>): EngineStoreHan
         d.notice = 'imported'
       },
       notice: (d, notice: State['notice']) => { d.notice = notice },
-      preview: (d, conditionPasses: boolean) => {
-        const value = startPreview(selected(d), randomUUID(), conditionPasses)
-        d.issues = validateDraft(selected(d))
-        if (!value) return
-        d.runs = [value, ...d.runs].slice(0,20)
-        d.selectedRun = value.id
-        d.view = 'runs'
-      },
-      selectRun: (d, id: string) => { d.selectedRun = id; d.view = 'runs' },
-      advance: (d, id: string, decision: PreviewDecision) => {
-        d.runs = d.runs.map(run => run.id === id ? advancePreview(run, decision) : run)
-      },
-      stop: (d, id: string) => {
-        d.runs = d.runs.map(run => run.id === id && !['completed', 'rejected', 'stopped'].includes(run.status)
-          ? { ...run, status: 'stopped' } : run)
-      },
     },
   })
 }

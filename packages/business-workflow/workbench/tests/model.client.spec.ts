@@ -1,9 +1,12 @@
 /** Draft graph and preview behavior, including malformed imports and manual review/wait transitions. */
 import { describe, expect, it } from 'vitest'
 import { advancePreview, createNode, createTemplate, insertNode, parseDraft, removeNode, serializeDraft, startPreview, validateDraft } from '../src/shared/draft.ts'
-import { createWorkbenchStore } from '../src/client/store.ts'
+import { createWorkbenchStore, isBuiltinWorkflowDraft } from '../src/client/store.ts'
 import { validateInputs } from '../src/host/catalog.ts'
 import { en, zh } from '../src/client/locales.ts'
+import { workflowVariables } from '../src/client/VariablePicker.tsx'
+import { resolveVariable } from '../src/client/variable-tokens.ts'
+import { emptyDebugState } from '../src/shared/debug-samples.ts'
 
 const t = ((key: keyof typeof zh, values?: Record<string, unknown>) => {
   let value: string = zh[key]
@@ -101,29 +104,72 @@ describe('manual preview', () => {
     expect(run.status).toBe('rejected')
     expect(advancePreview(run, 'approve')).toBe(run)
   })
-  it('keeps all templates editable and uses the same preview path', () => {
+  it('opens each template and keeps edit history scoped to its draft', () => {
     const store = createWorkbenchStore(t).create()
     const originalCount = store.getSnapshot().drafts.length
     for (const draft of store.getSnapshot().drafts) {
       expect(validateDraft(draft)).toEqual([])
       store.actions.open(draft.id)
-      store.actions.preview(true)
-      let run = store.getSnapshot().runs[0]!
-      for (let step = 0; step < 20 && run.status !== 'completed'; step++) {
-        store.actions.advance(run.id, run.status === 'human' ? 'approve' : run.status === 'event' ? 'arrived' : 'next')
-        run = store.getSnapshot().runs.find(item => item.id === run.id)!
-      }
-      expect(run.status).toBe('completed')
+      expect(store.getSnapshot().selectedId).toBe(draft.id)
+      expect(store.getSnapshot().view).toBe('editor')
     }
     store.actions.newDraft()
     store.actions.add('condition')
     store.actions.validate()
     expect(store.getSnapshot().issues).not.toEqual([])
+    store.actions.undo()
+    expect(store.getSnapshot().drafts.at(-1)?.nodes.length).toBe(2)
+    store.actions.redo()
+    expect(store.getSnapshot().drafts.at(-1)?.nodes.length).toBe(3)
     store.actions.duplicate()
     expect(store.getSnapshot().drafts).toHaveLength(originalCount + 2)
   })
 })
 
+
+it('clears deleted draft state and restores the defaults of a deleted saved example', () => {
+  const store = createWorkbenchStore(t).create()
+  const { actions } = store
+  const samples = store.getSnapshot().drafts
+  expect(samples.filter(draft => isBuiltinWorkflowDraft(draft.id)).map(draft => draft.id))
+    .toEqual(['eip', 'report', 'engine-check', 'wecom-todos', 'wecom-todos-demo'])
+  actions.importDraft(example())
+  let id = store.getSnapshot().selectedId
+  actions.editDraft({ name: 'Edited draft', description: '' })
+  actions.editTestInputs(id, '{"order":"test"}')
+  expect(store.getSnapshot().history[id]?.undo).toHaveLength(1)
+  expect(store.getSnapshot().debug[id]?.inputsJson).toContain('order')
+  actions.deleteDraft(id)
+  expect(store.getSnapshot()).toMatchObject({ view: 'flows', selectedId: samples[0]!.id })
+  expect(store.getSnapshot().drafts).toEqual(samples)
+  expect(store.getSnapshot().history[id]).toBeUndefined()
+  expect(store.getSnapshot().debug[id]).toBeUndefined()
+
+  const sample = samples[0]!
+  actions.deleteDraft(sample.id)
+  expect(store.getSnapshot().drafts).toEqual(samples)
+  actions.duplicate()
+  id = store.getSnapshot().selectedId
+  const copy = store.getSnapshot().drafts.find(draft => draft.id === id)!
+  const record = { id, tenantId: 'test', revision: 1, lastVersion: 0, updatedAt: '',
+    draftJson: serializeDraft(copy), published: null }
+  actions.recordSaved(record, record.draftJson)
+  actions.deleteDraft(id)
+  expect(store.getSnapshot().drafts).toContainEqual(copy)
+  actions.forgetDeleted(id)
+  expect(store.getSnapshot().drafts).toEqual(samples)
+  expect(store.getSnapshot().saved[id]).toBeUndefined()
+
+  const savedExample = { ...record, id: sample.id, draftJson: serializeDraft({ ...sample, name: 'Saved sample' }) }
+  actions.openSaved(savedExample)
+  actions.editDraft({ name: 'Changed sample', description: '' })
+  actions.editTestInputs(sample.id, '{}')
+  actions.forgetDeleted(sample.id)
+  expect(store.getSnapshot().drafts).toEqual(samples)
+  expect(store.getSnapshot().saved).toEqual({})
+  expect(store.getSnapshot().history).toEqual({})
+  expect(store.getSnapshot().debug).toEqual({})
+})
 
 describe('declared startup inputs', () => {
   const fields = [{ name: 'orderId', type: 'string' as const, description: 'Order identifier', required: true }]
@@ -142,4 +188,13 @@ describe('declared startup inputs', () => {
 it('pins the simulation and recommendation limits visible in both model tasks', async () => {
   await expect(JSON.stringify({ zh: [zh.demoClassifyTask, zh.demoBriefTask], en: [en.demoClassifyTask, en.demoBriefTask] }, null, 2) + '\n')
     .toMatchFileSnapshot('./expected/demo-prompts.expected.json')
+})
+
+it('keeps an open output addressable without a sample and diagnoses a removed upstream node', () => {
+  const draft = insertNode(example(), createNode('read', 'action', 'Read'), 'example-0')
+  const expression = '{{nodes.read.result.operator}}'
+  const variables = workflowVariables(draft, 'example-1', [], emptyDebugState, t)
+  expect(resolveVariable(expression, variables)).toMatchObject({ groupName: 'Read', status: 'valid' })
+  const removed = removeNode(draft, 'read')
+  expect(resolveVariable(expression, workflowVariables(removed, 'example-1', [], emptyDebugState, t)).status).toBe('missing-node')
 })

@@ -19,14 +19,21 @@ type Props = PropsRuntime<'conversation.input.dock'> & PropsLocale<'business-wor
  * @returns a pending-task card and an optional task-addressed review dialog.
  */
 export function ConversationReviews({ useSession, useWorkflowReviews, refreshReviews, openReview, closeReview,
-  decideReview, followProcess, openProgress, closeProgress, retryProgress, t }: Props) {
+  decideReview, followProcess, unfollowProcess, cancelProcess, openProgress, closeProgress, retryProgress, t }: Props) {
   const session = useSession(value => value)
   const state = useWorkflowReviews(value => value)
   const labels = useMemo(() => ({ code: { copyLabel: t('reviewCopy'), copiedLabel: t('reviewCopied') }, footnotes: t('reviewFootnotes') }), [t])
   if (session.subagent !== null || session.removed || session.openState !== 'open') return null
-  const { inbox, selected, detail, decision } = state
+  const { inbox, selected, detail, decision, progress, processActionError } = state
   const following = inbox?.following ?? []
-  if (!selected && !state.progress && !inbox?.items.length && !following.length && !state.inboxError && !state.followError) return null
+  const actionError = processActionError ? t(`progressActionError.${processActionError.action}`) : ''
+  const progressActionError = processActionError?.id === progress?.id ? actionError : ''
+  const cardActionError = progressActionError ? '' : actionError
+  const progressFollow = following.find(value => value.processId === progress?.id)
+  const canUnfollowProgress = !!progressFollow && progressFollow.phase !== 'human'
+    && !inbox?.items.some(value => value.processId === progress?.id)
+  if (!selected && !progress && !inbox?.items.length && !following.length
+    && !state.inboxError && !state.followError && !cardActionError) return null
   const run = detail?.process
   const processes = [...new Set([...following.map(value => value.processId), ...(inbox?.items ?? []).map(value => value.processId)])]
     .map(id => ({ id, follow: following.find(value => value.processId === id),
@@ -42,7 +49,7 @@ export function ConversationReviews({ useSession, useWorkflowReviews, refreshRev
   const canReview = !!item && detail?.inputJson !== null && !state.busy && !readError && !submissionError && !decision
   const value: unknown = detail?.inputJson ? JSON.parse(detail.inputJson) : null
   return <>
-    {(!!inbox?.items.length || !!following.length || !!state.inboxError || state.followError) && <section
+    {(!!inbox?.items.length || !!following.length || !!state.inboxError || state.followError || !!cardActionError) && <section
       className={css.card} aria-label={t('progressRegion')} data-conversation-reviews>
       {state.inboxError && !selected && <p role="alert" className={css.error}>{t('reviewListFailed')}
         <Button variant="ghost" size="sm" onClick={refreshReviews} disabled={state.busy}>{t('progressRefresh')}</Button>
@@ -50,15 +57,20 @@ export function ConversationReviews({ useSession, useWorkflowReviews, refreshRev
       {state.followError && <p role="alert" className={css.error}>{t('followUnconfirmed')}
         <Button variant="ghost" size="sm" onClick={refreshReviews} disabled={state.busy}>{t('progressRefresh')}</Button>
       </p>}
+      {cardActionError && <p role="alert" className={css.error}>{cardActionError}
+        <Button variant="ghost" size="sm" onClick={refreshReviews} disabled={state.busy}>{t('progressRefresh')}</Button>
+      </p>}
       <div className={css.processes}>{processes.map(process => <ConversationProcessCard key={process.id}
         id={process.id} follow={process.follow} tasks={process.tasks}
         name={process.follow?.name ?? (run?.id === process.id ? run.name : t('reviewWorkflowInstance'))}
         running={session.running} busy={state.busy} t={t} openReview={openReview} openProgress={openProgress}
-        followProcess={followProcess} refreshReviews={refreshReviews} />)}</div>
+        followProcess={followProcess} refreshReviews={refreshReviews} unfollowProcess={unfollowProcess}
+        cancelProcess={cancelProcess} />)}</div>
       {inbox && inbox.total > inbox.items.length && <p className={css.caption}>{t('reviewWindow', { count: inbox.items.length })}</p>}
     </section>}
-    <ConversationProgress progress={state.progress} busy={state.busy} t={t} closeProgress={closeProgress}
-      refreshReviews={refreshReviews} openReview={openReview} openProgress={openProgress} retryProgress={retryProgress} />
+    <ConversationProgress progress={progress} busy={state.busy} t={t} closeProgress={closeProgress} canUnfollow={canUnfollowProgress}
+      actionError={progressActionError} refreshReviews={refreshReviews} openReview={openReview} openProgress={openProgress}
+      retryProgress={retryProgress} unfollowProcess={unfollowProcess} cancelProcess={cancelProcess} />
     <Modal open={!!selected} onClose={closeReview} title={t('reviewTitle')} closeLabel={t('reviewClose')}
       className={clsx(css.dialog)} contentClassName={clsx(css.content)}
       footer={<>
