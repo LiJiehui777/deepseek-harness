@@ -56,6 +56,10 @@ V3 支持按序判断的条件组、带类型的审批决定、退回重跑、�
 
 工作台持有 `ctx.workflowActions`。Host 插件在自己的 Cordis 作用域内调用 `register(definition)`，也可调用返回的注销函数提前撤下动作。定义包含动作编号、双语文案、输入输出 Schema、可用性、读写属性和执行函数。`get(id)` 和 `list()` 提供动作描述。`execute(id, input, execution)` 校验参数与结果、检查固定的读写属性，并在动作注销时取消在途调用。接入飞书动作可沿用企微的方式，通过 `ctx.cliAccounts` 运行连接器注册的固定命令。
 
+## Host 内容插件注册表
+
+内容插件注入 `workflowPackages`，调用 `ctx.workflowPackages.register` 时提供包标识、语义化版本和草稿，可附带依赖提示与默认暴露方式。注册在调用方的 Cordis 作用域内有效。`get` 和 `list` 分别报告缺失动作和已注册但不可用的动作。仅所有者可用的 `businessWorkflows` 接口通过 `WorkflowPackageView` 展示启用状态、版本和嵌套策略。`WorkflowTemplate` 的可选 `managedPackage` 字段用于保护插件托管定义，普通模板沿用原有格式。
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -219,6 +223,34 @@ Route each authorized request to the engine that owns its publication or instanc
 @Remote async startPublished(request: StartPublishedRequest): Promise<ProcessDetail>
 
 /**
+ * List content from installed workflow plugins and their local publication status.
+ * @returns the authenticated operator's package catalog.
+ */
+@Remote workflowPackages(): WorkflowPackageView[]
+
+/**
+ * Publish the installed version after checking its dependencies and effective policy.
+ * @param id - installed workflow package id.
+ * @returns the committed local publication status.
+ */
+@Remote async activateWorkflowPackage(id: string): Promise<WorkflowPackageView>
+
+/**
+ * Withdraw the managed publication while retaining its settings and run history.
+ * @param id - installed workflow package id.
+ * @returns the committed local publication status.
+ */
+@Remote async deactivateWorkflowPackage(id: string): Promise<WorkflowPackageView>
+
+/**
+ * Persist an independently editable copy of the installed draft.
+ * @param id - installed workflow package id.
+ * @param title - optional user title. Pass undefined from the generated Client to use the default.
+ * @returns an ordinary unpublished template with a new identity.
+ */
+@Remote async forkWorkflowPackage(id: string, title?: string): Promise<WorkflowTemplate>
+
+/**
  * Read the published workflow plugins in the current deployment.
  * @returns settings and current action dependency status.
  */
@@ -339,4 +371,24 @@ A workflow action entered or left the Host catalog.
 ```
 
 Source: [`packages/business-workflow/workbench/src/host/action-registry.ts`](../../packages/business-workflow/workbench/src/host/action-registry.ts)
+
+<a id="workflow-packages-events"></a>
+
+### `workflow-packages/*` events
+
+<a id="workflow-packageschanged--emit"></a>
+
+#### `workflow-packages/changed` — emit
+
+A workflow package entered or left the catalog.
+
+```ts cordis-catalog
+/**
+ * A workflow package entered or left the catalog.
+ * @mode emit
+ */
+'workflow-packages/changed'(): void
+```
+
+Source: [`packages/business-workflow/workbench/src/host/workflow-package-registry.ts`](../../packages/business-workflow/workbench/src/host/workflow-package-registry.ts)
 <!-- END GENERATED cordis-surface -->

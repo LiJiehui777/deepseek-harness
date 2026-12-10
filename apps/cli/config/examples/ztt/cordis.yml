@@ -1,4 +1,4 @@
-# Standalone quality identity and business-workflow workbench; connectors remain profile-owned.
+# ZTT branding and SQLite workflow storage for the enhanced profile.
 - id: ui-brand-official
   disabled: true
 - id: ui-brand-ztt
@@ -15,7 +15,7 @@
       business_workflow_runtime: sqlite
       business_workflow_triggers: sqlite
 - id: business-workflow-workbench
-  disabled: false
+  disabled: true
   config:
     engine: typescript
     enableHttpWebhooks: false

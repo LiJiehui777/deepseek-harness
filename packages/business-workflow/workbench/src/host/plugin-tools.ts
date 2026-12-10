@@ -8,7 +8,7 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { BundleInfo } from '@deepseek-ai/dsh-plugin-manager/types'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
 import { parameterSchemaSpecToJsonSchema, ToolNotFoundError } from '@deepseek-ai/dsh-tools'
-import type { GlobalToolRegistration, ParameterSchemaSpec } from '@deepseek-ai/dsh-tools'
+import type { GlobalToolRegistration, ParameterSchemaSpec, ToolDefinition, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { parseActionParams } from '../shared/action-params.ts'
 import { WorkflowActionError, type WorkflowActionExecution, type WorkflowActionRegistry } from './action-registry.ts'
@@ -28,13 +28,24 @@ export interface PluginToolConfig {
 }
 
 interface Candidate {
-  registration: GlobalToolRegistration
+  registration: GlobalToolRegistration | ToolDefinition
+  definition: ToolDefinition
   provider: string
   title: { zh: string; en: string }
+  invoke: (input: unknown, execution: WorkflowActionExecution) => Promise<{ result: unknown }>
 }
 
 const systemTools = new Set(['bash', 'shell', 'read', 'write', 'edit', 'glob', 'grep',
   'web_fetch', 'web_search', 'plugin_manager', 'run_code'])
+// The official unscoped registry carries no registration origin. Keep its
+// system tools out of the workflow catalog even in explicit mode.
+const officialSystemTools = new Set(['pwsh', 'apply_patch', 'read_image', 'str_replace_editor', 'lsp',
+  'cordis_inspect', 'plugin_market', 'load_workspace_dependencies', 'skill', 'present', 'ask_user_question',
+  'get_goal', 'create_goal', 'update_goal', 'list_workspace', 'list_session', 'list_subagent_models',
+  'list_agents', 'send_message', 'interrupt_agent', 'wait_agent', 'spawn_agent', 'fork_agent', 'ralph',
+  'enter_worktree', 'exit_worktree', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'])
+const systemPrefix = /^(?:agent|session|subagent|schedule|job|todo|workflow|terminal|user_terminal|timeline|team_task|im|browser)_/iu
+const officialProvider = 'host-tools'
 const reservedToolPrefix = /^(?:business_workflow_|wf_|mcp__)/iu
 const schemaValidator = new Ajv({
   strictSchema: true, strictTypes: false, strictRequired: false, ownProperties: true, addUsedSchema: false,
@@ -149,7 +160,7 @@ function matches(selected: ReadonlySet<string>, id: string, name: string, module
   return selected.has(id) || selected.has(name) || selected.has('module:' + moduleName)
 }
 
-async function invoke(ctx: Context, registration: GlobalToolRegistration, input: unknown, execution: WorkflowActionExecution) {
+async function invokeRegistration(ctx: Context, registration: GlobalToolRegistration, input: unknown, execution: WorkflowActionExecution) {
   using limit = deadline(execution.signal, registration.definition.timeoutMs ?? 0, timeoutCode)
   const { result, dispatched } = await ctx.tools.executeGlobalRegistration(registration, {
     callId: brandString<ToolCallId>(execution.stepKey ?? randomUUID()), arguments: input, signal: limit.signal,
@@ -159,6 +170,34 @@ async function invoke(ctx: Context, registration: GlobalToolRegistration, input:
   })
   if (timeoutOf(limit.signal, timeoutCode)) throw new WorkflowActionError(timeoutCode)
   execution.signal.throwIfAborted()
+  return outcome(result, dispatched)
+}
+
+async function invokeHostTool(ctx: Context, definition: ToolDefinition, input: unknown, execution: WorkflowActionExecution) {
+  execution.signal.throwIfAborted()
+  using limit = deadline(execution.signal, definition.timeoutMs ?? 0, timeoutCode)
+  const call = {
+    type: 'tool-call' as const, id: brandString<ToolCallId>(execution.stepKey ?? randomUUID()),
+    name: definition.name, arguments: JSON.stringify(input),
+  }
+  // The public executor captures the current definition synchronously before
+  // running async policies and verifies it again before dispatch.
+  if (ctx.tools.get(definition.name) !== definition) throw new WorkflowActionError('CONNECTOR_NOT_CONFIGURED')
+  const batch = await ctx.tools.execute({ calls: [call], signal: limit.signal }).catch((error: unknown) => {
+    if (timeoutOf(limit.signal, timeoutCode)) throw new WorkflowActionError(timeoutCode)
+    execution.signal.throwIfAborted()
+    if (error instanceof ToolNotFoundError) throw new WorkflowActionError('CONNECTOR_NOT_CONFIGURED')
+    throw new WorkflowActionError('WORKFLOW_PLUGIN_TOOL_FAILED')
+  })
+  if (timeoutOf(limit.signal, timeoutCode)) throw new WorkflowActionError(timeoutCode)
+  execution.signal.throwIfAborted()
+  if (batch.concluded || batch.additionalContexts.length) throw new WorkflowActionError('WORKFLOW_TOOL_REQUIRES_CONVERSATION')
+  const result = batch.results[0]?.result
+  if (!result) throw new WorkflowActionError('WORKFLOW_PLUGIN_TOOL_FAILED')
+  return outcome(result, true)
+}
+
+function outcome(result: ToolExecutionResult, dispatched: boolean): { result: unknown } {
   if (!result.isError) {
     if (result.concludesTurn || result.additionalContexts?.length) throw new WorkflowActionError('WORKFLOW_TOOL_REQUIRES_CONVERSATION')
     return { result: result.value }
@@ -208,13 +247,15 @@ export function bridgePluginTools(ctx: Context, config: PluginToolConfig): void 
   const explicitMode = config.pluginToolsMode === 'explicit'
 
   ctx.inject(['tools', 'workflowActions'], (scope) => {
-    const active = new Map<string, { registration: GlobalToolRegistration; dispose: () => void }>()
+    const active = new Map<string, { registration: Candidate['registration']; dispose: () => void }>()
+    const hasRegistrationApi = typeof scope.tools.listGlobalRegistrations === 'function'
+      && typeof scope.tools.executeGlobalRegistration === 'function'
     let stopped = false
     let dirty = false
     let pending = false
     let registrations: readonly GlobalToolRegistration[] = []
 
-    const reconcile = (bundles: readonly BundleInfo[] | undefined) => {
+    const candidatesWithOrigins = (bundles: readonly BundleInfo[] | undefined) => {
       const current = new Map<string, Candidate>()
       for (const registration of registrations) {
         const { definition, origin } = registration
@@ -232,18 +273,41 @@ export function bridgePluginTools(ctx: Context, config: PluginToolConfig): void 
         const title = owner?.meta?.title ?? provider
         const titleEn = typeof title === 'string' ? title : title.en
         const titleZh = typeof title === 'string' ? title : title.zh ?? title.en
-        current.set(id, { registration, provider, title: {
+        current.set(id, { registration, definition, provider, title: {
           zh: textField(titleZh) + ' · ' + definition.name, en: textField(titleEn) + ' · ' + definition.name,
-        } })
+        }, invoke: (input, execution) => invokeRegistration(scope, registration, input, execution) })
       }
+      return current
+    }
+    const candidatesFromRoot = () => {
+      const current = new Map<string, Candidate>()
+      // Bundle trust cannot be established from an originless registry.
+      if (trusted.size > 0) return current
+      let definitions: readonly ToolDefinition[]
+      try {
+        definitions = scope.tools.getAll()
+      } catch {
+        // The root may be absent during startup, reconfiguration, or teardown.
+        return current
+      }
+      for (const definition of definitions) {
+        const { name } = definition
+        if (!canBridge(name) || officialSystemTools.has(name.toLowerCase()) || systemPrefix.test(name)) continue
+        const id = pluginToolActionId(officialProvider, officialProvider, name)
+        if (matches(excluded, id, name, officialProvider) || (explicitMode && !matches(included, id, name, officialProvider))) continue
+        current.set(id, { registration: definition, definition, provider: officialProvider, title: { zh: name, en: name },
+          invoke: (input, execution) => invokeHostTool(scope, definition, input, execution) })
+      }
+      return current
+    }
+    const reconcile = (current: ReadonlyMap<string, Candidate>) => {
       for (const [id, old] of active) {
         if (current.get(id)?.registration === old.registration) continue
         active.delete(id)
         old.dispose()
       }
-      for (const [id, { registration, provider, title }] of current) {
+      for (const [id, { registration, definition, provider, title, invoke }] of current) {
         if (active.has(id)) continue
-        const { definition } = registration
         let validation: ReturnType<typeof inputContract> | undefined
         try { validation = inputContract(definition.parameters) } catch (_unsupportedSchema) {
           // Keep the action visible with a configuration diagnosis and block execution.
@@ -258,7 +322,7 @@ export function bridgePluginTools(ctx: Context, config: PluginToolConfig): void 
               ? { availability: () => ({ available: false, unavailableReason: schemaUnsupported }) }
               : { validateInput: validation.validateInput }),
             outputSchema: { type: 'object', properties: { result: definition.output.schema }, required: ['result'] },
-            execute: (input, execution) => invoke(scope, registration, input, execution),
+            execute: invoke,
           })
           active.set(id, { registration, dispose })
         } catch (_registrationRejected) {
@@ -271,13 +335,17 @@ export function bridgePluginTools(ctx: Context, config: PluginToolConfig): void 
     const readInventory = async (): Promise<void> => {
       while (dirty && !stopped) {
         dirty = false
+        if (!hasRegistrationApi) {
+          reconcile(candidatesFromRoot())
+          continue
+        }
         const manager = scope.get('pluginManager')
         // An unreadable inventory cannot grant access to the default catalog.
         const bundles = await manager?.listBundles().catch(() => {
           scope.logger.warn('Could not read the plugin inventory for workflow actions')
           return []
         })
-        if (inventoryIsCurrent()) reconcile(bundles)
+        if (inventoryIsCurrent()) reconcile(candidatesWithOrigins(bundles))
       }
     }
     const refresh = () => {
@@ -295,6 +363,10 @@ export function bridgePluginTools(ctx: Context, config: PluginToolConfig): void 
       })
     }
     const toolChange = () => {
+      if (!hasRegistrationApi) {
+        refresh()
+        return
+      }
       const next = scope.tools.listGlobalRegistrations().filter(registration =>
         registration.origin !== undefined && canBridge(registration.definition.name))
       if (next.length === registrations.length && next.every((registration, index) => registration === registrations[index])) return

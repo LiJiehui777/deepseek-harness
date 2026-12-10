@@ -1,6 +1,6 @@
 /** Maps bounded workflow actions to official WeCom CLI commands using the registered account. */
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-cli-account'
+import { workflowCliAccounts } from './cli-accounts.ts'
 import { object } from './flowable.ts'
 import { WorkflowActionError } from './action-registry.ts'
 import { connectorParameterProperties } from '../shared/connector-parameters.ts'
@@ -31,7 +31,7 @@ function checkedTodo(value: unknown) {
 }
 
 async function runCli(ctx: Context, args: readonly string[], signal: AbortSignal, errorCode: string) {
-  const command = ctx.get('cliAccounts')?.runRegistered(provider, args, signal)
+  const command = workflowCliAccounts(ctx)?.runRegistered?.(provider, args, signal)
   if (!command) throw new WorkflowActionError('WECOM_TODOS_UNAVAILABLE')
   const output = await command.catch(() => {
     signal.throwIfAborted()
@@ -106,7 +106,7 @@ async function createTodo(ctx: Context, input: unknown, signal: AbortSignal) {
 /** Register the official connector actions and expose the current account phase to the editor. */
 export function registerWecomActions(ctx: Context): void {
   const availability = () => {
-    const phase = ctx.get('cliAccounts')?.registeredAccountPhase(provider)
+    const phase = workflowCliAccounts(ctx)?.registeredAccountPhase?.(provider)
     if (phase === undefined) return { available: false, unavailableReason: 'WECOM_TODOS_UNAVAILABLE' }
     if (phase === 'disconnected' || phase === 'unavailable') return { available: false, unavailableReason: 'WECOM_TODOS_AUTH_REQUIRED' }
     return { available: true }

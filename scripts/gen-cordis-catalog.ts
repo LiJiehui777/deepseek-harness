@@ -204,6 +204,7 @@ export const SERVICE_PAGE: Record<string, string> = {
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   workflowActions: 'the workflow workbench constructs and owns the Host registry described in docs/subsystems/business-workflow.md',
+  workflowPackages: 'the workflow workbench constructs the content registry described in docs/subsystems/business-workflow.md',
   desktopFrameReceiver: 'internal Desktop receiver for the experimental frame-forwarding plugin — packages/experimental/frame-forwarding/README.md owns its availability and lifecycle',
   timeline: 'experimental session data service internal to the bundle — packages/experimental/timeline/README.md owns its behavior',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
@@ -306,6 +307,8 @@ export const EVENT_SCOPE_PAGE: Record<string, string> = {
   'webserver': 'web-server.md',
   'workflow': 'workflow.md',
   'workflow-actions': 'business-workflow.md',
+  'workflow-packages': 'business-workflow.md',
+  'cli-account': 'boot.md',
   'workspace': 'workspace.md',
   'working-directory': 'working-directory.md',
   'worktree': 'worktrees.md',
@@ -358,6 +361,9 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   TestWorkflowNodeResult: 'business-workflow.md',
   ConfigureWorkflowSubPluginRequest: 'business-workflow.md',
   WorkflowSubPluginView: 'business-workflow.md',
+  WorkflowPackageView: 'business-workflow.md',
+  WorkflowPackageRegistration: 'business-workflow.md',
+  WorkflowPackageContent: 'business-workflow.md',
   ConversationReviews: 'business-workflow.md',
   ConversationWorkflowState: 'business-workflow.md',
   EngineHealth: 'business-workflow.md',

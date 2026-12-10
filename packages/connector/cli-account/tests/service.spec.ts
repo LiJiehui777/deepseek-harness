@@ -129,6 +129,18 @@ describe('Config', () => {
 })
 
 describe('register', () => {
+  it('signals registration, phase transitions and withdrawal without redundant notifications', async () => {
+    const { ctx } = await host({ page: false })
+    const phases: (string | undefined)[] = []
+    ctx.on('cli-account/phase-changed', (name) => { phases.push(ctx.cliAccounts.registeredAccountPhase(name)) })
+    const { handle, fiber } = await app(ctx)
+    handle.publish({ state: 'signed-out' })
+    handle.publish({ state: 'signed-in' })
+    handle.publish({ state: 'signed-in' })
+    await fiber.dispose()
+    expect(phases).toEqual(['disconnected', 'connected', undefined])
+  })
+
   it('names the CLI by its absolute path in required runtime context', async () => {
     const { ctx } = await host()
 

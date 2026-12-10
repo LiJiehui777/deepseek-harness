@@ -3,12 +3,13 @@ import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import semver from 'semver'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { gateId, isNativeRun, nativeWorkflowRunId, nodeInput, SqliteWorkflowRuntime, workflowCursors, workflowRuntimeDomain } from '@deepseek-ai/dsh-business-workflow-runtime-sqlite'
 import { isNativeDefinitionId, subworkflowActionPrefix, type ExecutableWorkflowNode, type WorkflowGraph } from '@deepseek-ai/dsh-business-workflow-core'
 import { assertWorkflowDataFields } from './shared/action-params.ts'
 import { pinSubworkflows, publishedGraph } from './host/subworkflow-plan.ts'
-import { compileTypescript, workflowActionIds } from './host/typescript-graph.ts'
+import { compileTypescript } from './host/typescript-graph.ts'
 import { nativeDetail, nativeSummary } from './host/typescript-process.ts'
 import type { WorkflowCheckpoint } from '@deepseek-ai/dsh-business-workflow-runtime-sqlite'
 import { credentialRef, credentialRefConfigured } from '@deepseek-ai/dsh-credentials'
@@ -26,7 +27,7 @@ import { catalogSpec, validateInputs } from './host/catalog.ts'
 import { type PublishedWorkflow, subPluginSpec, WorkflowSubPluginHost } from './host/subplugin-host.ts'
 import type { ConfigureWorkflowSubPluginRequest, HumanReviewDecision, WorkflowSubPluginView } from './shared/runtime.ts'
 import { registerDirectWorkflowTool, registerWorkflowTools, workflowInputsSchema } from './host/tools.ts'
-import { parseDraft, serializeDraft } from './shared/draft.ts'
+import { parseDraft, serializeDraft, workflowActionIds } from './shared/draft.ts'
 import type { WorkflowDraft } from './shared/types.ts'
 import type { EngineHealth, EngineWorkItem, ProcessDetail, ProcessId, ProcessSummary, StartProcessRequest, WorkItemId, WorkflowTemplate, WorkflowPublication, SaveTemplateRequest, StartPublishedRequest, WorkflowChoice, ConversationWorkflowState, SelectConversationWorkflowRequest } from './shared/runtime.ts'
 import { activityId, compileBpmn, processKey, resultKey } from './host/compiler.ts'
@@ -47,8 +48,11 @@ import type { RetryWorkflowStepOptions, TestWorkflowNodeRequest, TestWorkflowNod
 import type { ConversationReviews, ConversationReviewDetail, WorkbenchChangeFrame, WorkbenchChangeScope } from './shared/runtime.ts'
 import { workflowChanges } from './host/workflow-stream.ts'
 import { ConversationRuns, conversationRunSpec } from './host/conversation-run.ts'
+import { WorkflowPackageError, WorkflowPackageRegistry } from './host/workflow-package-registry.ts'
+import { workflowPackageExposure, type WorkflowPackageContent, type WorkflowPackageView } from './shared/workflow-packages.ts'
 
 export type * from './shared/runtime.ts'
+export { WorkflowPackageRegistry } from './host/workflow-package-registry.ts'
 export type { WorkflowActionDefinition, WorkflowActionExecution, WorkflowActionRegistry } from './host/action-registry.ts'
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -119,6 +123,7 @@ export class BusinessWorkflows extends TypertRemoteService {
   })
   private readonly lifetime = new AbortController()
   private readonly actionRegistry: WorkflowActionRegistry
+  private readonly packageRegistry: WorkflowPackageRegistry
   private readonly flowable?: FlowableClient
   private native?: SqliteWorkflowRuntime
   private triggerStore?: WorkflowTriggers
@@ -137,6 +142,7 @@ export class BusinessWorkflows extends TypertRemoteService {
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'businessWorkflows', { namespace: 'businessWorkflows' })
     this.actionRegistry = new WorkflowActionRegistry(ctx)
+    this.packageRegistry = new WorkflowPackageRegistry(ctx)
     registerBuiltinActions(ctx)
     registerWecomActions(ctx)
     registerFeishuActions(ctx)
@@ -175,7 +181,7 @@ export class BusinessWorkflows extends TypertRemoteService {
     this.domain = await this.ctx.storageDomain.open(catalogSpec)
     this.subPluginHost = new WorkflowSubPluginHost(this.ctx, await this.ctx.storageDomain.open(subPluginSpec), {
       tenantId: this.config.tenantId, maxDirectTools: this.config.maxDirectTools ?? 8,
-      templates: () => this.listTemplates(),
+      templates: () => this.visibleTemplates(),
       nativeAvailable: () => this.native?.healthy === true,
       mount: (scope, definition, direct) => {
         if (direct) {
@@ -186,6 +192,8 @@ export class BusinessWorkflows extends TypertRemoteService {
       onReconcile: () => { for (const agent of this.ctx.agents.list()) this.refreshSelection?.(agent) },
     })
     if (this.config.engine === 'typescript') {
+      // Storage Domain keeps configured SQLite routes and uses the official Host's
+      // atomic JSON store by default. The runtime commits output before its checkpoint.
       this.native = new SqliteWorkflowRuntime(await this.ctx.storageDomain.open(workflowRuntimeDomain), {
         tenantId: this.config.tenantId, maxConcurrentSteps: this.config.maxConcurrentSteps ?? 8,
         stepTimeoutMs: this.config.analysisTimeoutMs,
@@ -209,7 +217,13 @@ export class BusinessWorkflows extends TypertRemoteService {
     })
     this.refreshSelection = installSelectionPolicy(this.ctx, owner => this.selection(owner),
       () => this.subPluginsHost.hasCollaborativePublications())
-    await this.subPluginsHost.reconcile()
+    this.ctx.on('cli-account/phase-changed', () => { this.ctx.emit('workflow-actions/changed') })
+    this.ctx.on('workflow-packages/changed', () => {
+      void this.serialCatalog(() => this.subPluginsHost.reconcile()).catch((error: unknown) => {
+        if (!this.lifetime.signal.aborted) this.ctx.logger.error('Unable to reconcile workflow package publications.', error)
+      })
+    })
+    await this.serialCatalog(() => this.subPluginsHost.reconcile())
     if (this.native) await this.initTriggers()
     this.following.resumeExisting()
     if (this.flowable) this.worker = this.work()
@@ -359,6 +373,10 @@ export class BusinessWorkflows extends TypertRemoteService {
     return [...this.catalog.entries()].map(([, value]) => value).filter(value => value.tenantId === this.config.tenantId)
   }
 
+  private visibleTemplates(): WorkflowTemplate[] {
+    return this.listTemplates().filter(({ managedPackage: owner }) => !owner || this.packageRegistry.has(owner.id, owner.packageName))
+  }
+
   private selection(owner: string): WorkflowChoice | null {
     const record = this.domain?.table('bindings').get(owner)
     return record?.tenantId === this.config.tenantId ? record.selection : null
@@ -429,7 +447,7 @@ export class BusinessWorkflows extends TypertRemoteService {
   @Remote({ mode: 'stream' })
   async *watchWorkbench(signal: AbortSignal): AsyncIterable<WorkbenchChangeFrame> {
     if (this.ctx.agents.currentInitiator()) throw new Error('WORKFLOW_UI_ACTION_REQUIRED')
-    const scopes = new Set<WorkbenchChangeScope>(['catalog', 'actions', 'subPlugins', 'runs', 'triggers'])
+    const scopes = new Set<WorkbenchChangeScope>(['catalog', 'actions', 'subPlugins', 'workflowPackages', 'runs', 'triggers'])
     const changes = new Set<string>()
     let all = true
     let seq = 0
@@ -445,7 +463,11 @@ export class BusinessWorkflows extends TypertRemoteService {
         } else if (change.domain === catalogSpec.name && change.table === 'templates') {
           scopes.add('catalog')
           scopes.add('subPlugins')
-        } else if (change.domain === subPluginSpec.name) scopes.add('subPlugins')
+          scopes.add('workflowPackages')
+        } else if (change.domain === subPluginSpec.name) {
+          scopes.add('subPlugins')
+          scopes.add('workflowPackages')
+        }
         else if (change.domain === triggerDomain.name && change.table === 'entries') scopes.add('triggers')
         else return
         notify()
@@ -453,9 +475,16 @@ export class BusinessWorkflows extends TypertRemoteService {
       const offActions = this.ctx.on('workflow-actions/changed', () => {
         scopes.add('actions')
         scopes.add('subPlugins')
+        scopes.add('workflowPackages')
         notify()
       })
-      return () => { offStorage(); offActions() }
+      const offPackages = this.ctx.on('workflow-packages/changed', () => {
+        scopes.add('catalog')
+        scopes.add('subPlugins')
+        scopes.add('workflowPackages')
+        notify()
+      })
+      return () => { offStorage(); offActions(); offPackages() }
     })) {
       const frame = { seq: ++seq, scopes: [...scopes], runIds: all ? '*' as const : [...changes] }
       scopes.clear()
@@ -667,7 +696,7 @@ export class BusinessWorkflows extends TypertRemoteService {
    */
   @Remote
   templates(): Promise<WorkflowTemplate[]> {
-    return Promise.resolve(this.listTemplates())
+    return Promise.resolve(this.visibleTemplates())
   }
 
   /** Save an editable draft without changing its active publication.
@@ -678,18 +707,47 @@ export class BusinessWorkflows extends TypertRemoteService {
   async saveTemplate(request: SaveTemplateRequest): Promise<WorkflowTemplate> {
     return this.serialCatalog(async () => {
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(request.id)) throw new Error('INVALID_WORKFLOW_ID')
+      const previous = this.catalog.get(request.id)
+      if (previous && previous.tenantId !== this.config.tenantId) throw new Error('WORKFLOW_TEMPLATE_NOT_OWNED')
+      this.requireEditableTemplate(previous)
       const draft = parseDraft(request.draftJson)
       if (draft.id !== request.id) throw new Error('WORKFLOW_ID_MISMATCH')
-      const table = this.catalog, previous = table.get(request.id)
-      if (previous && previous.tenantId !== this.config.tenantId) throw new Error('WORKFLOW_TEMPLATE_NOT_OWNED')
       if (request.expectedRevision !== (previous?.revision ?? 0)) throw new Error('WORKFLOW_REVISION_CONFLICT')
-      if (!previous && (await this.templates()).length >= this.config.maxTemplates) throw new Error('WORKFLOW_TEMPLATE_LIMIT')
-      const record: WorkflowTemplate = { id: draft.id, tenantId: this.config.tenantId, revision: request.expectedRevision + 1,
-        lastVersion: previous?.lastVersion ?? 0, draftJson: serializeDraft(draft), updatedAt: new Date().toISOString(),
-        published: previous?.published ?? null }
-      await table.put(record.id, record)
-      return record
+      return this.writeDraft(draft, previous)
     })
+  }
+
+  private requireEditableTemplate(template: WorkflowTemplate | undefined): void {
+    if (template?.managedPackage) throw new WorkflowPackageError('WORKFLOW_PACKAGE_MANAGED_READONLY')
+  }
+
+  private requireTemplateCapacity(): void {
+    if (this.listTemplates().length >= this.config.maxTemplates) throw new Error('WORKFLOW_TEMPLATE_LIMIT')
+  }
+
+  private async writeDraft(draft: WorkflowDraft, previous?: WorkflowTemplate): Promise<WorkflowTemplate> {
+    if (!previous) this.requireTemplateCapacity()
+    const record: WorkflowTemplate = { id: draft.id, tenantId: this.config.tenantId, revision: (previous?.revision ?? 0) + 1,
+      lastVersion: previous?.lastVersion ?? 0, draftJson: serializeDraft(draft), updatedAt: new Date().toISOString(),
+      published: previous?.published ?? null }
+    await this.catalog.put(record.id, record)
+    return record
+  }
+
+  private async preparePublication(draftJson: string, version: number): Promise<WorkflowPublication> {
+    const draft = parseDraft(draftJson)
+    if (!draft.description.trim()) throw new Error('WORKFLOW_DESCRIPTION_REQUIRED')
+    const graph = this.config.engine === 'typescript' ? this.compileNative(draft) : undefined
+    if (graph) pinSubworkflows(this.subPluginsHost, draft.id, graph, this.config.maxSubworkflowDepth ?? 3)
+    const executionGraphJson = graph && JSON.stringify(graph)
+    if (graph && !this.nativeRuntime.healthy) throw new Error('WORKFLOW_RUNTIME_UNAVAILABLE')
+    const definitionId = graph && executionGraphJson
+      ? 'ts-v' + String(graph.schemaVersion) + ':' + createHash('sha256').update(executionGraphJson).digest('hex') : await this.deploy(draftJson)
+    const requiredActions = workflowActionIds(draft)
+    const maxSideEffect = requiredActions.some(id => this.actionRegistry.policy(id)?.sideEffect !== 'read') ? 'write' : 'read'
+    return { version, definitionId, draftJson,
+      publishedAt: new Date().toISOString(), requiredActions, maxSideEffect,
+      ...(executionGraphJson === undefined ? {} : { executionGraphJson }) }
   }
 
   /** Publish a saved revision after graph validation and engine deployment.
@@ -701,20 +759,9 @@ export class BusinessWorkflows extends TypertRemoteService {
   async publishTemplate(id: string, expectedRevision: number): Promise<WorkflowTemplate> {
     return this.serialCatalog(async () => {
       const previous = this.template(id)
+      this.requireEditableTemplate(previous)
       if (previous.revision !== expectedRevision) throw new Error('WORKFLOW_REVISION_CONFLICT')
-      const draft = parseDraft(previous.draftJson)
-      if (!draft.description.trim()) throw new Error('WORKFLOW_DESCRIPTION_REQUIRED')
-      const graph = this.config.engine === 'typescript' ? this.compileNative(draft) : undefined
-      if (graph) pinSubworkflows(this.subPluginsHost, id, graph, this.config.maxSubworkflowDepth ?? 3)
-      const executionGraphJson = graph && JSON.stringify(graph)
-      if (graph && !this.nativeRuntime.healthy) throw new Error('WORKFLOW_RUNTIME_UNAVAILABLE')
-      const definitionId = graph && executionGraphJson
-        ? 'ts-v' + String(graph.schemaVersion) + ':' + createHash('sha256').update(executionGraphJson).digest('hex') : await this.deploy(previous.draftJson)
-      const requiredActions = workflowActionIds(draft)
-      const maxSideEffect = requiredActions.some(id => this.actionRegistry.policy(id)?.sideEffect !== 'read') ? 'write' : 'read'
-      const published: WorkflowPublication = { version: previous.lastVersion + 1, definitionId, draftJson: previous.draftJson,
-        publishedAt: new Date().toISOString(), requiredActions, maxSideEffect,
-        ...(executionGraphJson === undefined ? {} : { executionGraphJson }) }
+      const published = await this.preparePublication(previous.draftJson, previous.lastVersion + 1)
       const record = { ...previous, revision: previous.revision + 1, lastVersion: published.version, published }
       await this.catalog.put(id, record)
       await this.subPluginsHost.reconcile()
@@ -731,6 +778,7 @@ export class BusinessWorkflows extends TypertRemoteService {
   async unpublishTemplate(id: string, expectedRevision: number): Promise<WorkflowTemplate> {
     return this.serialCatalog(async () => {
       const previous = this.template(id)
+      this.requireEditableTemplate(previous)
       if (previous.revision !== expectedRevision) throw new Error('WORKFLOW_REVISION_CONFLICT')
       const record = { ...previous, revision: previous.revision + 1, published: null }
       await this.catalog.put(id, record)
@@ -750,6 +798,7 @@ export class BusinessWorkflows extends TypertRemoteService {
     const triggers = this.triggerStore
     const remove = () => this.serialCatalog(async () => {
       const previous = this.template(id)
+      this.requireEditableTemplate(previous)
       if (previous.revision !== expectedRevision) throw new Error('WORKFLOW_REVISION_CONFLICT')
       if (previous.published) throw new Error('WORKFLOW_DELETE_PUBLISHED_FORBIDDEN')
       if (triggers?.hasWorkflow(id)) throw new Error('WORKFLOW_DELETE_HAS_TRIGGERS')
@@ -848,7 +897,135 @@ export class BusinessWorkflows extends TypertRemoteService {
     const definition = this.subPluginsHost.published().find(value => value.settings.workflowId === id)
     if (!definition) throw new Error('WORKFLOW_PUBLICATION_NOT_CURRENT')
     if (!definition.settings.enabled) throw new Error('WORKFLOW_SUBPLUGIN_DISABLED')
+    if (this.template(id).managedPackage && !this.subPluginsHost.view(definition).ready) {
+      throw new WorkflowPackageError('WORKFLOW_PACKAGE_DEPENDENCIES_MISSING')
+    }
     return definition
+  }
+
+  private requirePackageOperator(): void {
+    if (this.ctx.agents.currentInitiator()) throw new WorkflowPackageError('WORKFLOW_UI_ACTION_REQUIRED')
+  }
+
+  private installedPackage(id: string): WorkflowPackageContent {
+    const content = this.packageRegistry.get(id)
+    if (!content) throw new WorkflowPackageError('WORKFLOW_PACKAGE_NOT_INSTALLED')
+    return content
+  }
+
+  private packageTemplateId(id: string): string {
+    return 'pkg-' + createHash('sha256').update(this.config.tenantId + ':' + id).digest('hex')
+  }
+
+  private matchesPackage(template: WorkflowTemplate | undefined, content: WorkflowPackageContent): boolean {
+    return template?.tenantId === this.config.tenantId && template.managedPackage?.id === content.id
+      && template.managedPackage.packageName === content.packageName
+  }
+
+  private packageView(content: WorkflowPackageContent): WorkflowPackageView {
+    const managedTemplateId = this.packageTemplateId(content.id)
+    const stored = this.catalog.get(managedTemplateId)
+    const template = this.matchesPackage(stored, content) ? stored : undefined
+    const workflowVersion = template?.published?.version ?? null
+    const publishedPackageVersion = workflowVersion === null ? null : template?.managedPackage?.version ?? null
+    const policy = template && this.subPluginsHost.packageSettings(template)
+    const defaults = template?.managedPackage?.defaults ?? content.defaults
+    return { ...content, managedTemplateId, workflowVersion, publishedPackageVersion,
+      updateAvailable: publishedPackageVersion !== null && semver.gt(content.version, publishedPackageVersion),
+      enabled: workflowVersion !== null && (policy?.enabled ?? false),
+      exposureMode: policy ? workflowPackageExposure(policy.exposure) : defaults.exposureMode ?? 'manual',
+      allowSubworkflow: policy?.allowSubworkflow ?? defaults.allowSubworkflow ?? false }
+  }
+
+  /**
+   * List content from installed workflow plugins and their local publication status.
+   * @returns the authenticated operator's package catalog.
+   */
+  @Remote
+  workflowPackages(): WorkflowPackageView[] {
+    this.requirePackageOperator()
+    return this.packageRegistry.list().map(content => this.packageView(content))
+  }
+
+  /**
+   * Publish the installed version after checking its dependencies and effective policy.
+   * @param id - installed workflow package id.
+   * @returns the committed local publication status.
+   */
+  @Remote
+  async activateWorkflowPackage(id: string): Promise<WorkflowPackageView> {
+    this.requirePackageOperator()
+    return this.serialCatalog(async () => {
+      const content = this.installedPackage(id)
+      if (!content.ready) throw new WorkflowPackageError('WORKFLOW_PACKAGE_DEPENDENCIES_MISSING')
+      if (!this.native) throw new WorkflowPackageError('WORKFLOW_PACKAGE_TYPESCRIPT_REQUIRED')
+      const key = this.packageTemplateId(content.id)
+      const previous = this.catalog.get(key)
+      if (previous && !this.matchesPackage(previous, content)) throw new WorkflowPackageError('WORKFLOW_PACKAGE_TEMPLATE_CONFLICT')
+      const current = this.packageView(content)
+      if (current.enabled && current.publishedPackageVersion === content.version) return current
+      if (!previous) this.requireTemplateCapacity()
+      const draft = parseDraft(content.draftJson)
+      const draftJson = serializeDraft({ ...draft, id: key })
+      const published = await this.preparePublication(draftJson, (previous?.lastVersion ?? 0) + 1)
+      published.requiredActions = content.dependencies.map(dependency => dependency.actionId)
+      const record: WorkflowTemplate = { id: key, tenantId: this.config.tenantId,
+        draftJson, published, revision: (previous?.revision ?? 0) + 1, lastVersion: published.version, updatedAt: published.publishedAt,
+        managedPackage: { id: content.id, packageName: content.packageName, version: content.version,
+          defaults: previous?.managedPackage?.defaults ?? content.defaults } }
+      const latest = this.installedPackage(id)
+      if (latest.packageName !== content.packageName || latest.version !== content.version || latest.draftJson !== content.draftJson) {
+        throw new WorkflowPackageError('WORKFLOW_PACKAGE_CHANGED')
+      }
+      if (!latest.ready) throw new WorkflowPackageError('WORKFLOW_PACKAGE_DEPENDENCIES_MISSING')
+      this.subPluginsHost.assertPackagePolicy(record)
+      await this.catalog.put(key, record)
+      const policy = this.subPluginsHost.published().find(definition => definition.settings.workflowId === key)?.settings
+      if (policy?.enabled === false) {
+        await this.subPluginsHost.configure({ workflowId: key, expectedRevision: policy.revision, enabled: true,
+          exposure: policy.exposure, allowSubworkflow: policy.allowSubworkflow })
+      } else await this.subPluginsHost.reconcile()
+      return this.packageView(this.installedPackage(id))
+    })
+  }
+
+  /**
+   * Withdraw the managed publication while retaining its settings and run history.
+   * @param id - installed workflow package id.
+   * @returns the committed local publication status.
+   */
+  @Remote
+  async deactivateWorkflowPackage(id: string): Promise<WorkflowPackageView> {
+    this.requirePackageOperator()
+    return this.serialCatalog(async () => {
+      const content = this.installedPackage(id)
+      const key = this.packageTemplateId(content.id)
+      const template = this.catalog.get(key)
+      if (template && !this.matchesPackage(template, content)) throw new WorkflowPackageError('WORKFLOW_PACKAGE_TEMPLATE_CONFLICT')
+      if (template?.published) {
+        await this.catalog.put(key, { ...template, revision: template.revision + 1, updatedAt: new Date().toISOString(), published: null })
+        await this.subPluginsHost.reconcile()
+      }
+      return this.packageView(content)
+    })
+  }
+
+  /**
+   * Persist an independently editable copy of the installed draft.
+   * @param id - installed workflow package id.
+   * @param title - optional user title. Pass undefined from the generated Client to use the default.
+   * @returns an ordinary unpublished template with a new identity.
+   */
+  @Remote
+  async forkWorkflowPackage(id: string, title?: string): Promise<WorkflowTemplate> {
+    this.requirePackageOperator()
+    return this.serialCatalog(() => {
+      const content = this.installedPackage(id)
+      const draft = parseDraft(content.draftJson)
+      const name = title?.trim() || content.title.slice(0, 247) + '（自定义副本）'
+      if (name.length > 256) throw new WorkflowPackageError('WORKFLOW_PACKAGE_INVALID')
+      return this.writeDraft({ ...draft, id: randomUUID(), name })
+    })
   }
 
   /**

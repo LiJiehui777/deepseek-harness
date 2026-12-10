@@ -177,3 +177,114 @@ it('keeps Discover controls reachable when the toolbar wraps and retains search 
     })
   }
 })
+
+
+it('shows the catalog download override in a narrow dark viewport and remembers it across reloads', async () => {
+  const body = await readFile(INDEX)
+  await using source = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' }).end(body)
+  })
+  source.listen(0, '127.0.0.1')
+  await once(source, 'listening')
+  const address = source.address()
+  if (!address || typeof address === 'string') throw new Error('Missing index fixture port')
+  const scaffold = await launchWebScaffold({
+    profile: { packages: [], bundles: ['@deepseek-ai/dsh-experimental-plugin-market-bundle'] },
+  })
+  const browser = await chromium.launch()
+  try {
+    await scaffold.ctx.pluginMarket.setIndexes([`http://127.0.0.1:${address.port}/index.json`])
+    const page = await browser.newPage({ viewport: { width: 1280, height: 844 }, locale: ZH_BROWSER_LOCALE, reducedMotion: 'reduce' })
+    const console = watchConsole(page)
+    const openCatalog = async () => {
+      await page.getByRole('button', { name: '插件', exact: true }).click()
+      await page.getByRole('tab', { name: '插件广场', exact: true }).click()
+      await page.getByRole('button', { name: '索引源设置', exact: true }).click()
+    }
+    await page.goto(scaffold.authenticatedUrl)
+    await openCatalog()
+    const block = page.getByRole('region', { name: '下载仓库覆盖' })
+    const toggle = block.getByRole('switch', { name: '优先使用当前 Git 索引源仓库地址' })
+    const input = block.getByRole('textbox', { name: '自定义覆盖仓库地址（可选）' })
+    expect(await toggle.getAttribute('aria-checked')).toBe('false')
+    await toggle.click()
+    await block.getByText('当前第一个索引源没有可用的 Git 仓库地址', { exact: true }).waitFor()
+    await input.fill('file:///test/repo')
+    await block.getByRole('alert').waitFor()
+    const url = 'https://mirror.example/long-organization-name/long-repository-name-for-workflows.git'
+    await input.fill(url)
+    await block.getByRole('status').getByText(url, { exact: false }).waitFor()
+
+    const sidebar = page.getByRole('button', { name: '收起侧边栏', exact: true })
+    if (await sidebar.isVisible()) await sidebar.click()
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(true)
+    await expect.poll(() => block.evaluate((element) => {
+      const bounds = element.getBoundingClientRect()
+      return bounds.left >= 0 && bounds.right <= innerWidth + 1 && element.scrollWidth <= element.clientWidth + 1
+    })).toBe(true)
+    expect(await input.isEditable()).toBe(true)
+
+    await page.setViewportSize({ width: 1280, height: 844 })
+    await page.reload()
+    await openCatalog()
+    expect(await toggle.getAttribute('aria-checked')).toBe('true')
+    expect(await input.inputValue()).toBe(url)
+    await block.getByRole('status').getByText(url, { exact: false }).waitFor()
+    expect(console.pageErrors).toEqual([])
+  } finally {
+    await browser.close()
+    await scaffold.close()
+  }
+}, 60_000)
+
+it('recovers the plugin catalog by replacing an index that returns 404', async () => {
+  const body = await readFile(INDEX)
+  await using source = createServer((request, response) => {
+    if (request.url === '/index.json') response.writeHead(200, { 'content-type': 'application/json' }).end(body)
+    else response.writeHead(404).end()
+  })
+  source.listen(0, '127.0.0.1')
+  await once(source, 'listening')
+  const address = source.address()
+  if (!address || typeof address === 'string') throw new Error('Missing index fixture port')
+  const baseUrl = `http://127.0.0.1:${address.port}`
+  const scaffold = await launchWebScaffold({
+    profile: { packages: [], bundles: ['@deepseek-ai/dsh-experimental-plugin-market-bundle'] },
+  })
+  const browser = await chromium.launch()
+  try {
+    const brokenIndex = baseUrl + '/missing.json'
+    await scaffold.ctx.pluginMarket.setIndexes([brokenIndex])
+    const page = await browser.newPage({ viewport: { width: 1280, height: 844 }, locale: ZH_BROWSER_LOCALE, reducedMotion: 'reduce' })
+    const console = watchConsole(page)
+    await page.goto(scaffold.authenticatedUrl)
+    await page.getByRole('button', { name: '插件', exact: true }).click()
+    await page.getByRole('tab', { name: '插件广场', exact: true }).click()
+    const error = page.getByRole('alert').filter({ hasText: '读取插件库失败' })
+    await error.waitFor()
+    expect(await page.getByRole('button', { name: '重试', exact: true }).isEnabled()).toBe(true)
+    const gear = page.getByRole('button', { name: '索引源设置', exact: true })
+    await gear.click()
+    await page.getByText(brokenIndex, { exact: true }).first().waitFor()
+
+    const sidebar = page.getByRole('button', { name: '收起侧边栏', exact: true })
+    if (await sidebar.isVisible()) await sidebar.click()
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(true)
+    await page.getByRole('button', { name: '删除', exact: true }).click()
+    await page.getByText('还没有索引源，先加一个', { exact: true }).waitFor()
+    const input = page.getByRole('textbox', { name: '新的索引源地址' })
+    await input.fill(baseUrl + '/index.json')
+    await page.getByRole('button', { name: '添加', exact: true }).click()
+    await page.getByText('工具栏布局示例', { exact: true }).waitFor()
+    expect(await gear.getAttribute('aria-expanded')).toBe('true')
+    expect(await error.count()).toBe(0)
+    expect(console.pageErrors).toEqual([])
+  } finally {
+    await browser.close()
+    await scaffold.close()
+  }
+}, 60_000)

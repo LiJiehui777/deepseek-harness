@@ -236,6 +236,8 @@
     "verify-provider-data": "tsx packages/llm/llm-pi-ai/scripts/gen-provider-data.ts --check",
     "verify-product-use": "tsx scripts/verify-product-use.ts",
     "start:enhanced": "bash scripts/start-enhanced.sh",
+    "workflow:pack-plugin": "tsx scripts/pack-workflow-plugin.ts",
+    "pack:workflow-plugin": "tsx scripts/pack-workflow-platform-plugin.ts",
     "build:enhanced": "bash scripts/build-enhanced.sh"
   },
   "devDependencies": {

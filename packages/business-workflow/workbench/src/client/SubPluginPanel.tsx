@@ -10,9 +10,10 @@ import css from './SubPluginPanel.module.css'
 const modes: readonly WorkflowExposureMode[] = ['exclusive-session', 'catalog', 'direct-tool']
 type Locale = PropsLocale<'business-workflow'>
 
-export function WorkflowSubPluginControls({ view, disabled, configure, t }: Locale & {
+export function WorkflowSubPluginControls({ view, disabled, configure, t, policyOnly = false }: Locale & {
   view: WorkflowSubPluginView
   disabled: boolean
+  policyOnly?: boolean
   configure: (request: ConfigureWorkflowSubPluginRequest) => void
 }) {
   function change(patch: Partial<Pick<ConfigureWorkflowSubPluginRequest, 'enabled' | 'exposure' | 'allowSubworkflow'>>): void {
@@ -20,7 +21,7 @@ export function WorkflowSubPluginControls({ view, disabled, configure, t }: Loca
       exposure: view.exposure, allowSubworkflow: view.allowSubworkflow, ...patch })
   }
   return <div className={css.controls} aria-label={t('subPluginControls')} data-workflow-subplugin={view.workflowId}>
-    <div className={css.row}>
+    {!policyOnly && <div className={css.row}>
       <span>{t('subPluginEnabled')}</span>
       <div className={css.value}>
         <Tag tone={view.ready ? 'success' : view.enabled ? 'warning' : 'neutral'}>
@@ -29,7 +30,7 @@ export function WorkflowSubPluginControls({ view, disabled, configure, t }: Loca
         {view.maxSideEffect === 'write' && <Tag tone="warning">{t('actionWrite')}</Tag>}
         <Switch checked={view.enabled} onChange={(enabled) => { change({ enabled }) }} label={t('subPluginEnabled')} disabled={disabled} />
       </div>
-    </div>
+    </div>}
     <label className={css.row}>
       <span>{t('subPluginExposure')}</span>
       <select className={css.mode} aria-label={t('subPluginExposure')} value={view.exposure} disabled={disabled || !view.native}
@@ -43,8 +44,8 @@ export function WorkflowSubPluginControls({ view, disabled, configure, t }: Loca
         label={t('subPluginNested')} disabled={disabled || !view.native} />
     </div>
     {view.directTool && <code>{view.directTool}</code>}
-    {view.missingActions.length > 0 && <p>{t('subPluginMissing')} <code>{view.missingActions.join(', ')}</code></p>}
-    {view.unavailableActions.length > 0 && <p>{t('subPluginUnavailable')} <code>{view.unavailableActions.join(', ')}</code></p>}
+    {!policyOnly && view.missingActions.length > 0 && <p>{t('subPluginMissing')} <code>{view.missingActions.join(', ')}</code></p>}
+    {!policyOnly && view.unavailableActions.length > 0 && <p>{t('subPluginUnavailable')} <code>{view.unavailableActions.join(', ')}</code></p>}
   </div>
 }
 

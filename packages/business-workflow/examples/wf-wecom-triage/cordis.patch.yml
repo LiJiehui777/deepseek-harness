@@ -1,0 +1,3 @@
+- insert:
+    - id: "wf-wecom-triage"
+      name: "@ztt/wf-wecom-triage"

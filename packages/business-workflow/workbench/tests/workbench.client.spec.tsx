@@ -12,6 +12,8 @@ import type { ConversationFollow, ProcessDetail, ProcessId, StartProcessRequest,
   WorkflowTemplate, WorkItemId } from '../src/shared/runtime.ts'
 import type { EngineState } from '../src/client/engine-controller.ts'
 import { WorkbenchPage } from '../src/client/WorkbenchPage.tsx'
+import { WorkflowPluginExportDialog } from '../src/client/WorkflowPluginExportDialog.tsx'
+import { WORKFLOW_PLUGIN_REPOSITORY } from '../src/shared/workflow-plugin-export.ts'
 import { SchemaParamForm } from '../src/client/SchemaParamForm.tsx'
 import { ConversationProcessCard } from '../src/client/ConversationProcessCard.tsx'
 import { ConversationProgress } from '../src/client/ConversationProgress.tsx'
@@ -22,18 +24,30 @@ import { connectorParameterProperties } from '../src/shared/connector-parameters
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-it('installs and removes both panel registrations with declaration and plugin lifetimes', async () => {
+it.each([true, false])('owns only the Remote it mounts (pre-mounted: %s)', async (preMounted) => {
   const ctx = new Context()
   try {
     await ctx.plugin(SlotRegistry).await()
     const locale = new LocaleRuntime(ctx)
     ctx.provide('locale', locale)
     ctx.slots.installLocale(locale)
-    ctx.provide('remote', { $stream: () => ({ async *[Symbol.asyncIterator]() {}, dispose: async () => {} }), businessWorkflows: { templates: () => Promise.resolve({ ok: true, value: [] }), health: () => Promise.resolve({ ok: true, value: { connected: false, version: '', error: '', refreshIntervalMs: 60000 } }) } } as never)
-    ctx.provide('remote.businessWorkflows', {} as never)
+    const businessWorkflows = {
+      templates: () => Promise.resolve({ ok: true, value: [] }),
+      health: () => Promise.resolve({ ok: true, value: { connected: false, version: '', error: '', refreshIntervalMs: 60000 } }),
+    }
+    const disposeRemote = vi.fn()
+    const mount = vi.fn(async () => {
+      const release = ctx.provide('remote.businessWorkflows', businessWorkflows as never)
+      return async () => { release(); disposeRemote() }
+    })
+    ctx.provide('remote', { $mount: mount, businessWorkflows,
+      $stream: () => ({ async *[Symbol.asyncIterator]() {}, dispose: async () => {} }) } as never)
+    if (preMounted) ctx.provide('remote.businessWorkflows', businessWorkflows as never)
     ctx.provide('sessions', {} as never)
     const fiber = ctx.plugin(Browser)
     await fiber.await()
+    expect(mount).toHaveBeenCalledTimes(preMounted ? 0 : 1)
+    if (!preMounted) expect(mount).toHaveBeenCalledWith(expect.objectContaining({ package: '@deepseek-ai/dsh-business-workflow-workbench' }))
     const declare = () => ctx.slots.register({ name: 'root', children: {
       main: { kind: 'keyed', scope: 'root' }, 'sidebar.panellist': { kind: 'list', scope: 'root' },
       'conversation.input.left': { kind: 'list', scope: 'session' },
@@ -59,6 +73,8 @@ it('installs and removes both panel registrations with declaration and plugin li
     expect(ctx.slots.entries('main')).toHaveLength(1)
     expect(ctx.slots.entries('conversation.input.dock')).toHaveLength(1)
     await fiber.dispose()
+    expect(disposeRemote).toHaveBeenCalledTimes(preMounted ? 0 : 1)
+    expect(ctx.get('remote.businessWorkflows')).toBe(preMounted ? businessWorkflows : undefined)
     expect(ctx.slots.entries('main')).toEqual([])
     expect(ctx.slots.entries('sidebar.panellist')).toEqual([])
     expect(ctx.slots.entries('conversation.input.dock')).toEqual([])
@@ -89,12 +105,15 @@ function mountWorkbench(
   stubCanvas()
   const store = createWorkbenchStore(t).create()
   const engine: EngineState = { health: { engine: 'typescript', connected: true, version: '', error: '', refreshIntervalMs: 60000 },
-    templates: [], actions: [], subPlugins: [], runs: [], detail: null, busy: false, testingNodeId: null, error: '', ...engineOverrides }
+    templates: [], actions: [], subPlugins: [], workflowPackages: [], runs: [], detail: null, busy: false, testingNodeId: null, error: '', ...engineOverrides }
   function Harness() {
     const value = useSyncExternalStore(listener => store.subscribe(listener), () => store.getSnapshot(), () => store.getSnapshot())
-    return <WorkbenchPage t={t} actions={store.actions} useStore={selector => selector(value)} download={() => {}}
+    return <WorkbenchPage t={t} actions={store.actions} useStore={selector => selector(value)}
+      download={() => {}} downloadPackage={() => {}}
       useEngine={selector => selector(engine)} saveTemplate={async () => undefined} publishTemplate={async () => undefined}
       unpublishTemplate={async () => undefined} deleteTemplate={async () => false}
+      activateWorkflowPackage={async () => undefined} deactivateWorkflowPackage={async () => undefined}
+      forkWorkflowPackage={async () => undefined}
       testNode={() => Promise.reject(new Error('Missing fixture result'))}
       listTriggers={() => Promise.resolve([])} saveTrigger={() => Promise.reject(new Error('Missing trigger fixture'))}
       deleteTrigger={() => Promise.resolve()} runTriggerNow={() => Promise.reject(new Error('Missing trigger run fixture'))}
@@ -502,4 +521,46 @@ it('keeps an analysis binding visible after deleting its source and lets the ope
   fireEvent.click(remove())
   expect(screen.queryByRole('group', { name: zh.inspectorReferenceData })).toBeNull()
   expect(screen.getByRole('textbox', { name: zh.inspectorAgentTask })).toHaveProperty('value', '分析 input_items')
+})
+
+it('validates the plugin repository field and remembers its last valid URL between export dialogs', () => {
+  const draft = createTemplate('export-repo', 'Repository export', '', [])
+  const download = vi.fn()
+  const close = vi.fn()
+  const open = () => render(<WorkflowPluginExportDialog t={t} draft={draft} download={download} close={close} />)
+  localStorage.clear()
+  const view = open()
+  const address = screen.getByRole<HTMLInputElement>('textbox', { name: zh.packageExportRepository })
+  const submit = screen.getByRole<HTMLButtonElement>('button', { name: zh.packageDownload })
+  expect(address.value).toBe(WORKFLOW_PLUGIN_REPOSITORY)
+  fireEvent.change(address, { target: { value: 'https://git.example/Quality/workflows.git' } })
+  expect(submit.disabled).toBe(false)
+  fireEvent.change(address, { target: { value: 'https://user:secret@git.example/Quality/workflows.git' } })
+  expect(submit.disabled).toBe(true)
+  expect(screen.getByRole('alert').textContent).toBe(zh.packageExportRepositoryInvalid)
+  view.unmount()
+
+  const reopened = open()
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: zh.packageExportRepository }).value)
+    .toBe('https://git.example/Quality/workflows.git')
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: zh.packageDownload }).disabled).toBe(false)
+  reopened.unmount()
+  localStorage.clear()
+})
+
+it('uses the default export URL and still edits when browser storage is unavailable', () => {
+  const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new DOMException('Unavailable', 'SecurityError') })
+  const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Unavailable', 'SecurityError') })
+  try {
+    const draft = createTemplate('no-storage', 'No storage', '', [])
+    render(<WorkflowPluginExportDialog t={t} draft={draft} download={vi.fn()} close={vi.fn()} />)
+    const address = screen.getByRole<HTMLInputElement>('textbox', { name: zh.packageExportRepository })
+    expect(address.value).toBe(WORKFLOW_PLUGIN_REPOSITORY)
+    fireEvent.change(address, { target: { value: 'https://git.example/team/export.git' } })
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: zh.packageDownload }).disabled).toBe(false)
+    expect(set).toHaveBeenCalled()
+  } finally {
+    get.mockRestore()
+    set.mockRestore()
+  }
 })

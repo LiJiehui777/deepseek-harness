@@ -342,6 +342,16 @@ export function validActionParams(text: string | undefined): boolean {
   catch { return false }
 }
 
+/**
+ * Collect unique actions called by nodes and loop bodies.
+ * @param draft - workflow graph to inspect.
+ * @returns action identifiers in stable order.
+ */
+export function workflowActionIds(draft: WorkflowDraft): string[] {
+  return [...new Set(draft.nodes.flatMap(node =>
+    node.kind === 'action' || (node.kind === 'foreach' && node.bodyKind !== 'agent') ? [node.action] : []))].sort()
+}
+
 /** Serialize only draft configuration, excluding preview records, accounts, and credentials. */
 export function serializeDraft(draft: WorkflowDraft): string {
   if (draft.nodes.some(node => !validActionParams(node.paramsJson))) throw new Error('WORKFLOW_ACTION_PARAMS_INVALID')

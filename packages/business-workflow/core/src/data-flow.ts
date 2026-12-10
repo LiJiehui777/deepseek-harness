@@ -183,7 +183,12 @@ export function resolveNodeInput(node: InputNode, values: WorkflowValues): unkno
   return resolveBinding(node.input, values.inputs, id => values.output(id))
 }
 
-/** Evaluate the same scalar condition in the scheduler and in a single-node test. */
+/**
+ * Evaluate the same scalar condition in the scheduler and in a single-node test.
+ * @param node - configured operator and comparison value.
+ * @param input - resolved value supplied by the workflow.
+ * @returns whether the input matches.
+ */
 export function matchesWorkflowCondition(node: ConditionNode, input: unknown): boolean {
   if (node.operator === 'exists') return input !== undefined
   if (input === undefined) throw new Error('WORKFLOW_INPUT_NOT_AVAILABLE')

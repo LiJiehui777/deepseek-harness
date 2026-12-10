@@ -14,7 +14,9 @@ export async function workflowOverlay(dir: string, tenant: string, engine: Engin
   const base = join(examples, 'ztt/cordis.yml')
   const path = join(dir, 'cordis.yml')
   const template = await readFile(engine === 'typescript' ? base : join(examples, 'ztt-flowable-legacy/cordis.yml'), 'utf8')
-  const config = template.replace('tenantId: dh-business', `tenantId: ${tenant}`)
+  const config = template
+    .replace(/^(- id: business-workflow-workbench\r?\n  disabled: )true$/mu, '$1false')
+    .replace('tenantId: dh-business', `tenantId: ${tenant}`)
   const isolated = engine === 'typescript'
     ? config.replace(/^    (baseUrl|username|passwordEnv):.*\n/gmu, '')
     : config.replace('passwordEnv: DH_FLOWABLE_PASSWORD', 'passwordEnv: DSH_FLOWABLE_TEST_PASSWORD')

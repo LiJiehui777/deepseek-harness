@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-10-standalone-business-workflow.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-10-standalone-business-workflow.md
+/agent-note-stand-alone-business-workflow-platform:
+  en: 88e868e2447fecf0
+  zh: c8f35d95758ef31d
+/agent-note-stand-alone-business-workflow-platform/problem:
+  en: fb10f64edad09247
+  zh: ad571ef92760efe6
+/agent-note-stand-alone-business-workflow-platform/decision:
+  en: b43925777dba19a9
+  zh: 82475a8cb3aaeba9
+/agent-note-stand-alone-business-workflow-platform/alternatives-considered:
+  en: dad3eab20dc53316
+  zh: 25fb8009287d26f1
+/agent-note-stand-alone-business-workflow-platform/consequences:
+  en: e4f379fb553f6484
+  zh: d73b0316919073d2

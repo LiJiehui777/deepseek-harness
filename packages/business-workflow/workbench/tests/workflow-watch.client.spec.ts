@@ -32,12 +32,13 @@ it('refreshes changed run slices and only polls during transport interruption or
   let engine = 'typescript'
   const api = {
     templates: vi.fn(async () => ok([])), actions: vi.fn(async () => ok([])), subPlugins: vi.fn(async () => ok([])),
+    workflowPackages: vi.fn(async () => ok([])),
     health: vi.fn(async () => ok({ connected: true, engine, error: '', version: '', refreshIntervalMs: 1000 })),
     list: vi.fn(async () => ok([{ id }])), detail: vi.fn(async () => ok({ id })),
   }
   const controller = new EngineController(api as never, stream.watch)
   try {
-    const initial: WorkbenchChangeFrame = { seq: 1, scopes: ['catalog', 'actions', 'subPlugins', 'runs'], runIds: '*' }
+    const initial: WorkbenchChangeFrame = { seq: 1, scopes: ['catalog', 'actions', 'subPlugins', 'workflowPackages', 'runs'], runIds: '*' }
     await stream.emit(initial)
     await vi.advanceTimersByTimeAsync(3000)
     expect(api.list).toHaveBeenCalledTimes(1)
@@ -47,6 +48,9 @@ it('refreshes changed run slices and only polls during transport interruption or
     expect(api.detail).toHaveBeenCalledTimes(2)
     expect(api.list).toHaveBeenCalledTimes(3)
     expect(api.templates).toHaveBeenCalledTimes(1)
+    await stream.emit({ seq: 4, scopes: ['workflowPackages'], runIds: [] })
+    expect(api.workflowPackages).toHaveBeenCalledTimes(2)
+    expect(api.list).toHaveBeenCalledTimes(3)
     stream.drop()
     await vi.advanceTimersByTimeAsync(2000)
     expect(api.list).toHaveBeenCalledTimes(5)

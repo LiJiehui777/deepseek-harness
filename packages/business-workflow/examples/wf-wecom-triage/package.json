@@ -1,0 +1,27 @@
+{
+  "name": "@ztt/wf-wecom-triage",
+  "version": "1.0.0",
+  "description": "读取未完成待办，分析是否需要跟进，经人工审批后创建个人待办。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./workflow.json": "./workflow.json",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.4",
+    "@ztt/dsh-business-workflow": ">=1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@ztt/dsh-business-workflow": {
+      "optional": true
+    }
+  }
+}

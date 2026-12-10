@@ -183,6 +183,23 @@ export function clientBundle(
 }
 
 /**
+ * Build a browser factory under a distribution package ID using the source
+ * package's dependency requests and styles.
+ * @param packageDir - source package directory.
+ * @param name - published module ID.
+ * @param inlineModules - baseline libraries that this distribution bundles.
+ * @returns the browser-only tsdown config.
+ */
+export function clientDistribution(
+  packageDir: string,
+  name: string,
+  inlineModules: readonly string[],
+): UserConfig {
+  const manifest = { ...readPackageManifest(packageDir), name }
+  return clientConfig(manifest, packageDir, 'lib/types/client/index.js', undefined, false, new Set(inlineModules))
+}
+
+/**
  * Build one statically delivered Client module as an ESM manifest in `lib/index.js`.
  * Shared workspace dependencies resolve through the module loader; third-party
  * imports remain ESM dependencies of the final shell build.
@@ -1145,10 +1162,12 @@ function clientConfig(
   entry: string,
   clientBanner?: (fileName: string) => string | undefined,
   dualClient = false,
+  inlineModules?: ReadonlySet<string>,
 ): UserConfig {
   const id = manifest.name
   let requested: ReadonlySet<string> | undefined
-  const isRequested = (specifier: string): boolean => coversRequest(requested ??= clientExternals(manifest), specifier)
+  const isRequested = (specifier: string): boolean => !inlineModules?.has(specifier)
+    && coversRequest(requested ??= clientExternals(manifest), specifier)
   const isolation = clientInputIsolation(id)
   const assets = packageAssets(manifest, packageDir)
   const styles = new Map<string, CompiledClientStyle>()

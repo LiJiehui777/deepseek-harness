@@ -97,7 +97,8 @@
     "@deepseek-ai/dsh-system-prompt": "workspace:*",
     "@deepseek-ai/dsh-client-ui-conversation": "workspace:*",
     "@deepseek-ai/dsh-client-ui-session": "workspace:*",
-    "@deepseek-ai/dsh-tool-registry-native": "workspace:*"
+    "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
+    "@types/semver": "^7.8.0"
   },
   "files": [
     "lib/index.js",
@@ -120,6 +121,7 @@
     "zod": "^4.4.3",
     "@deepseek-ai/dsh-schedule": "workspace:*",
     "@deepseek-ai/dsh-timeout": "workspace:*",
-    "@deepseek-ai/dsh-typert-protocol": "workspace:*"
+    "@deepseek-ai/dsh-typert-protocol": "workspace:*",
+    "semver": "^7.8.5"
   }
 }

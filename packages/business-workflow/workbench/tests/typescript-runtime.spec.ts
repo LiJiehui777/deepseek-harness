@@ -18,11 +18,12 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import Storage, { StorageError } from '@deepseek-ai/dsh-storage'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
+import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import * as StorageSqlite from '@deepseek-ai/dsh-storage-sqlite'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import BusinessWorkflows, { type Config } from '../src/index.ts'
 import { createEngineCheckDraft } from '../src/shared/engine-check.ts'
 import { createTemplate, parseDraft, serializeDraft } from '../src/shared/draft.ts'
@@ -66,6 +67,7 @@ async function useSqlite(ctx: Context, path: string): Promise<void> {
 async function openHost(path: string, engineConfig: Partial<Config> = {}, fixture?: {
   seed?: readonly WorkflowCheckpoint[]
   owner?: SessionId
+  storage?: 'json' | 'sqlite'
 }) {
   const ctx = new Context()
   try {
@@ -78,7 +80,13 @@ async function openHost(path: string, engineConfig: Partial<Config> = {}, fixtur
     ctx.provide('agents', { list: () => [], get: (id: SessionId) => id === owner ? agent : undefined,
       currentInitiator: () => undefined } as never)
     ctx.provide('credentials', { resolve: () => Promise.resolve({ value: flowablePassword ?? 'fixture', source: 'env' }) } as never)
-    await useSqlite(ctx, path)
+    if (fixture?.storage === 'json') {
+      await ctx.plugin(Storage).await()
+      await ctx.plugin(StorageJson, { root: path }).await()
+      await ctx.plugin(StorageDomain, { backend: 'json' }).await()
+    } else {
+      await useSqlite(ctx, path)
+    }
     if (fixture?.seed) await seedRuns(ctx, fixture.seed)
     await ctx.plugin(SessionProjectionRegistry).await()
     await ctx.plugin(SystemPrompt).await()
@@ -100,15 +108,15 @@ async function gate(service: BusinessWorkflows, id: ProcessId, kind: 'human' | '
   return item
 }
 
-it('接入验证 starts with no Flowable and preserves both gates across Host restarts', async ({ onTestFinished }) => {
+it.each(['sqlite', 'json'] as const)('接入验证 preserves both gates across Host restarts with %s storage', async (storage) => {
   const dir = await mkdtemp(join(tmpdir(), 'dh-native-engine-'))
   let host: Awaited<ReturnType<typeof openHost>> | undefined
   onTestFinished(async () => {
     await host?.close()
     await rm(dir, { recursive: true, force: true })
   })
-  const path = join(dir, 'runtime.sqlite')
-  host = await openHost(path)
+  const path = join(dir, storage === 'sqlite' ? 'runtime.sqlite' : 'storages')
+  host = await openHost(path, {}, { storage })
   expect(await host.service.health()).toMatchObject({ engine: 'typescript', connected: true })
   const request = { requestId: randomUUID(), draftJson: integrationDraft, inputJson: '{"approved":true}' }
   const [started, duplicate] = await Promise.all([host.service.start(request), host.service.start(request)])
@@ -120,7 +128,7 @@ it('接入验证 starts with no Flowable and preserves both gates across Host re
   expect((await host.service.detail(started.id)).results).toContainEqual({ nodeId: 'engine-check-1', json: '{"result":{"approved":true}}' })
 
   await host.close()
-  host = await openHost(path)
+  host = await openHost(path, {}, { storage })
   expect((await gate(host.service, started.id, 'human')).id).toBe(human.id)
   const review = await Promise.allSettled([
     host.service.review(started.id, human.id, true),
@@ -132,7 +140,7 @@ it('接入验证 starts with no Flowable and preserves both gates across Host re
   expect(wait.nodeId).toBe('engine-check-3')
   await host.close()
 
-  host = await openHost(path)
+  host = await openHost(path, {}, { storage })
   expect((await gate(host.service, started.id, 'wait')).id).toBe(wait.id)
   await host.service.arrive(started.id, wait.id)
   await expect.poll(async () => (await host.service.detail(started.id)).status).toBe('completed')

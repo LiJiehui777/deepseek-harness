@@ -143,7 +143,11 @@ export interface NativeWorkflowOptions {
   onStorageFailure(): void
 }
 
-/** A fresh native identity never collides with Flowable's process ids. */
+/**
+ * Identify native workflows from their disjoint process id format.
+ * @param id - process id from either supported engine.
+ * @returns true for a native workflow id.
+ */
 export function isNativeRun(id: string): boolean { return /^ts-[0-9a-f]{64}$/u.test(id) }
 
 /**
@@ -342,6 +346,7 @@ export class SqliteWorkflowRuntime {
     this.schedule()
   }
 
+  /** Whether this runtime still accepts work. */
   get healthy(): boolean { return !this.unavailable && !this.lifetime.signal.aborted }
 
   /**
@@ -457,7 +462,12 @@ export class SqliteWorkflowRuntime {
     return this.table.get(id)?.tenantId === this.options.tenantId
   }
 
-  /** Accept one durable delivery. Conflicting reuses of a delivery key fail. */
+  /**
+   * Accept one durable delivery. Conflicting reuses of its key fail.
+   * @param request - pinned graph and run admission data.
+   * @param signal - operator or Host cancellation before admission.
+   * @returns the accepted instance checkpoint.
+   */
   async start(request: NativeWorkflowStart, signal: AbortSignal): Promise<WorkflowCheckpoint> {
     this.assertAccepting()
     signal.throwIfAborted()
@@ -636,7 +646,11 @@ export class SqliteWorkflowRuntime {
     if (run.uncertainStep && !confirmUncertain) throw new Error('WORKFLOW_UNCERTAIN_CONFIRMATION_REQUIRED')
   }
 
-  /** Cancel the durable branch and drain any in-flight operation before cascading to its child. */
+  /**
+   * Cancel a durable run and drain in-flight work before cascading to its child.
+   * @param id - owned workflow instance.
+   * @returns the canceled checkpoint.
+   */
   async cancel(id: string): Promise<WorkflowCheckpoint> {
     this.assertAccepting()
     return this.materialize(await this.cancelBranch(id, new Set()))

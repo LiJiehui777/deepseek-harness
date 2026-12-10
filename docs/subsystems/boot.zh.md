@@ -669,6 +669,27 @@ Profile patches were reconciled into the running Loader tree: every entry update
 
 Source: [`packages/boot/app-boot/src/index.ts`](../../packages/boot/app-boot/src/index.ts)
 
+<a id="cli-account-events"></a>
+
+### `cli-account/*` events
+
+<a id="cli-accountphase-changed--emit"></a>
+
+#### `cli-account/phase-changed` — emit
+
+A registered CLI account entered, left, or changed its displayed phase.
+
+```ts cordis-catalog
+/**
+ * A registered CLI account entered, left, or changed its displayed phase.
+ * @param packageName - registered connector package.
+ * @mode emit
+ */
+'cli-account/phase-changed'(packageName: string): void
+```
+
+Source: [`packages/connector/cli-account/src/index.ts`](../../packages/connector/cli-account/src/index.ts)
+
 <a id="hmr-events"></a>
 
 ### `hmr/*` events

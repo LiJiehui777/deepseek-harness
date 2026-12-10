@@ -14,6 +14,7 @@ kind: "package-reference"
 ## 目录
 
 - [使用本包](#use-this-package)
+- [独立平台插件](#stand-alone-platform-plugin)
 - [执行语义](#execution-semantics)
 - [数据配置与单节点试跑](#data-configuration)
 - [自动化触发](#automation-triggers)
@@ -25,11 +26,15 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-[中天覆盖配置](../../../apps/cli/config/examples/ztt/cordis.yml)默认启用工作流侧栏和 TS 引擎。初始化增强版配置后可直接启动。DH 将 `business_workflow_runtime` 和 `business_workflow_triggers` 路由到当前数据目录的 `business-workflows.sqlite`。通用 Web bundle 默认禁用工作台。浏览器通过已认证的 `businessWorkflows` Remote 命名空间操作。
+[中天覆盖配置](../../../apps/cli/config/examples/ztt/cordis.yml)默认停用内置工作台。初始化增强版配置后，运行启动命令。
 
 ```bash
 pnpm run start:enhanced
 ```
+
+在「插件 → 插件广场」使用收录该包的索引安装并启用 `@ztt/dsh-business-workflow`。插件生效后，侧栏会显示「工作流」入口。
+
+DH 将 `business_workflow_runtime` 和 `business_workflow_triggers` 路由到当前数据目录的 `business-workflows.sqlite`。沿用原数据目录和租户 ID（默认 `dh-business`）即可访问既有 TS 运行与触发器。开发内置工作台时，可在中天覆盖配置之后应用 [TypeScript 覆盖配置](../../../apps/cli/config/examples/ztt-typescript/cordis.yml)。浏览器通过已认证的 `businessWorkflows` Remote 命名空间操作。
 
 <details>
 <summary>兼容旧 Flowable 实例</summary>
@@ -83,6 +88,29 @@ TS 工作流可以在「连接器动作」选择 `wecom.todos.list`、`wecom.tod
 通过 agent 工具启动时，流程会关联到发起会话。启动成功的结果携带原生结束标记，停止后续模型步骤；现有 `agent/turn-stopping` 扩展会让同一轮次保持待处理，期间由对应引擎执行或等待人工输入，不产生模型请求。人工通过后，引擎运行后续节点；完成、终止或步骤受阻时，将有限大小的已保存依据写入原 Session，并恢复其 agent 自动反馈。卡片展示等待及后续执行状态。TS 节点失败后可在执行实例或原会话的进度详情中选择「重试此步骤」。写入结果未知时，先在外部系统核对，然后确认未生效，才可重新提交。DH 继续跟进同一实例，复用此前已完成的步骤与审批。旧实例可点击「让 DH 继续跟进」显式关联。停止会话只取消跟进，不会终止引擎实例。
 
 <a id="automation-triggers"></a>
+
+<a id="stand-alone-platform-plugin"></a>
+## 独立平台插件
+
+使用 Node.js 24.22.3 或更高版本打包。命令默认在 `.local/dist/dsh-business-workflow` 生成 Web 工厂、Host 入口、Typert 描述与公开类型。可用 `--out`、`--version` 和 `--repo-url` 指定输出目录和发布信息。
+
+```bash
+pnpm run pack:workflow-plugin
+```
+
+独立插件可在增强版和官方 DH Web 配置中运行。已在官方 DH `0.2.3-alpha.3` 上验证。官方配置使用原有的原子 JSON 存储保存工作流检查点。增强版沿用已配置的 SQLite 路由和租户。每个配置只启用一个工作流平台。
+
+官方宿主通过公开的全局原生工具注册表发现可用工具，来源显示为 `host-tools`，默认按写入动作处理。操作员可用精确动作 ID 配置只读。在显式模式中可通过 `pluginToolInclude` 按工具名或动作 ID 放行。配置包信任名单后，官方注册表中无法确认来源包的工具会被拦截。增强版继续按精确包来源识别。CLI 账号和 MCP 的工作流适配需要宿主提供相应能力，缺少时相关动作显示不可用。
+
+复查时，将 `DSH_OFFICIAL_WORKSPACE` 指向已独立构建的官方 DH `0.2.3-alpha.3` 目录，再在 Web 测试中运行独立插件用例。测试会打包导出产物，使用官方 Web 测试宿主，并用本地夹具提供连接器与模型响应。
+
+## 插件市场工作流
+
+内容插件声明注入 `workflowPackages`，并通过 `ctx.workflowPackages.register` 注册带版本的草稿。注册随 Cordis 作用域卸载。工作台通过动作注册表检查所需动作，并在卡片上显示缺失依赖和安装提示。
+
+在「我的流程」中打开插件工作流可只读查看画布，也可复制为独立的可编辑草稿。启用时通过 TypeScript 引擎发布，更新由操作员应用。托管模板编号保持稳定，运行实例使用受理时固定的版本，等待审批的实例也可继续。停用会下线发布版本。卸载内容插件会撤回入口并阻止新的启动，保留已保存的发布设置、运行、审批和自定义草稿。
+
+在编辑器的「更多流程操作」中选择「导出为插件包」，填写元数据并下载 ZIP。也可执行 `pnpm run workflow:pack-plugin draft.json --out /tmp/workflow-plugins` 生成同样的六个文件。索引条目使用 `workflow` 分类。添加到 Git 索引前，请在 `versions[0].source.commit` 填写包含插件目录的实际提交号。[企业微信待办巡检样板](../examples/wf-wecom-triage/workflow.json)包含流程数据、ESM 入口和 Cordis 配置补丁。
 
 ## 自动化触发
 

@@ -4,6 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import businessWorkflowsRemote from '@deepseek-ai/dsh-business-workflow-workbench/remote'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { WorkbenchPage, WorkflowIcon } from './WorkbenchPage.tsx'
 import { createWorkbenchStore } from './store.ts'
@@ -27,10 +28,29 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** Required browser registration services. */
-export const inject = ['slots', 'locale', 'remote', 'remote.businessWorkflows']
+export const inject = ['slots', 'locale', 'remote']
 
-/** Register one sidebar entry and its editor without changing the Agent loop or native workflow service. */
+function downloadFile(data: Blob, filename: string): void {
+  const url = URL.createObjectURL(data)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
+/**
+ * Register the workflow sidebar, workbench, and conversation controls.
+ * @param ctx - browser plugin scope with the module loader's shared services.
+ */
 export function apply(ctx: Context): void {
+  if (!ctx.get('remote.businessWorkflows')) {
+    ctx.effect(() => ctx.remote.$mount(businessWorkflowsRemote), 'business-workflow: stand-alone Remote')
+  }
+  ctx.inject(['remote.businessWorkflows'], mountWorkbench)
+}
+
+function mountWorkbench(ctx: Context): void {
   const panel = 'business-workflow' as MainPanelId
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'business-workflow: locale')
   const t = ctx.locale.bind(NS)
@@ -44,14 +64,8 @@ export function apply(ctx: Context): void {
     name: 'main', key: panel, locale: NS, store,
     inject: () => ({
       ...face,
-      download: (text: string): void => {
-        const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-        const anchor = document.createElement('a')
-        anchor.href = url
-        anchor.download = 'workflow-draft.json'
-        anchor.click()
-        URL.revokeObjectURL(url)
-      },
+      download: (text: string): void => { downloadFile(new Blob([text], { type: 'application/json' }), 'workflow-draft.json') },
+      downloadPackage: downloadFile,
     }),
   }, WorkbenchPage))
   ctx.slots.inject('plugins.item', () => ctx.slots.register({

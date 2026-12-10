@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { assertWorkflowDataFields, workflowActionId } from '../shared/action-params.ts'
 import type { DomainSpec } from '@deepseek-ai/dsh-storage-domain'
 import { parseDraft } from '../shared/draft.ts'
+import { managedWorkflowPackageSchema } from '../shared/workflow-packages.ts'
 import type { WorkflowInputField } from '../shared/types.ts'
 
 const draftJson = z.string().max(131072).refine((value) => { try { parseDraft(value); return true } catch { return false } }, 'Invalid workflow draft')
@@ -11,7 +12,8 @@ const publication = z.object({ version: z.number().int().positive(), definitionI
   maxSideEffect: z.enum(['read', 'write']).optional(), executionGraphJson: z.string().max(262144).optional() }).strict()
 const template = z.object({ id: z.string().min(1).max(128), tenantId: z.string(), revision: z.number().int().positive(),
   lastVersion: z.number().int().nonnegative(),
-  draftJson, updatedAt: z.string(), published: publication.nullable() }).strict().refine(value =>
+  draftJson, updatedAt: z.string(), published: publication.nullable(),
+  managedPackage: managedWorkflowPackageSchema.optional() }).strict().refine(value =>
   parseDraft(value.draftJson).id === value.id
   && (!value.published || (parseDraft(value.published.draftJson).id === value.id
     && value.published.version <= value.lastVersion)),

@@ -1,0 +1,39 @@
+{
+  "name": "@ztt/wf-wecom-triage",
+  "title": {
+    "en": "企业微信待办巡检与跟进",
+    "zh-cn": "企业微信待办巡检与跟进"
+  },
+  "description": {
+    "en": "读取未完成待办，分析是否需要跟进，经人工审批后创建个人待办。\n\nWorkflow platform: @ztt/dsh-business-workflow",
+    "zh-cn": "读取未完成待办，分析是否需要跟进，经人工审批后创建个人待办。\n\n工作流平台：@ztt/dsh-business-workflow"
+  },
+  "repository": {
+    "url": "http://10.1.51.33/ZT-061433/ds-plugin",
+    "directory": "wf-wecom-triage"
+  },
+  "metadata": {
+    "category": "workflow",
+    "keywords": [
+      "企业微信",
+      "待办",
+      "人工审批"
+    ],
+    "labels": []
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "publishTimestamp": 0,
+      "source": {
+        "type": "git",
+        "url": "http://10.1.51.33/ZT-061433/ds-plugin",
+        "path": "wf-wecom-triage",
+        "commit": "0000000000000000000000000000000000000000"
+      },
+      "engines": {
+        "dsh": ">=0.2.3-alpha.3"
+      }
+    }
+  ]
+}

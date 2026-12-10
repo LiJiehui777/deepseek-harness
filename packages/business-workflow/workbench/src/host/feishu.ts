@@ -1,3 +1,4 @@
+import { workflowCliAccounts } from './cli-accounts.ts'
 /** Constrained actions using the official Feishu plugin's authorized CLI account. */
 import type { Context } from '@deepseek-ai/cordis'
 import { WorkflowActionError } from './action-registry.ts'
@@ -23,7 +24,7 @@ function field(value: unknown, limit: number, error = 'WORKFLOW_ACTION_INPUT_INV
 }
 
 function connection(ctx: Context) {
-  const phase = ctx.get('cliAccounts')?.registeredAccountPhase(provider)
+  const phase = workflowCliAccounts(ctx)?.registeredAccountPhase?.(provider)
   return phase === 'connected' ? { available: true } : {
     available: false, unavailableReason: phase === undefined ? 'FEISHU_WORKFLOW_UNAVAILABLE' : authRequired,
   }
@@ -31,7 +32,7 @@ function connection(ctx: Context) {
 
 async function cli(ctx: Context, args: readonly string[], signal: AbortSignal, error: string) {
   try {
-    const pending = ctx.get('cliAccounts')?.runRegistered(provider, args, signal)
+    const pending = workflowCliAccounts(ctx)?.runRegistered?.(provider, args, signal)
     if (!pending) throw new WorkflowActionError('FEISHU_WORKFLOW_UNAVAILABLE')
     const reply = await pending
     signal.throwIfAborted()

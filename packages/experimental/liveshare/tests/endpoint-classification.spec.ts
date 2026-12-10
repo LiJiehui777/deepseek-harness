@@ -35,6 +35,10 @@ describe('owner-only namespaces', () => {
     expect(VIEWER_ENDPOINT_CLASSES['businessWorkflows/unfollowFromConversation']).toBe('owner-only')
     expect(VIEWER_ENDPOINT_CLASSES['businessWorkflows/cancelFromConversation']).toBe('owner-only')
     expect(VIEWER_ENDPOINT_CLASSES['businessWorkflows/deleteTemplate']).toBe('owner-only')
+    expect(VIEWER_ENDPOINT_CLASSES['businessWorkflows/workflowPackages']).toBe('owner-only')
+    expect(VIEWER_ENDPOINT_CLASSES['businessWorkflows/activateWorkflowPackage']).toBe('owner-only')
+    expect(VIEWER_ENDPOINT_CLASSES['businessWorkflows/deactivateWorkflowPackage']).toBe('owner-only')
+    expect(VIEWER_ENDPOINT_CLASSES['businessWorkflows/forkWorkflowPackage']).toBe('owner-only')
   })
 
   it('classifies every permission preset endpoint, read or write, as owner-only', () => {

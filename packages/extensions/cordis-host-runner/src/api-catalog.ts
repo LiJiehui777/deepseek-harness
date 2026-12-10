@@ -706,6 +706,30 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when an Agent calls this operator entry instead of the selected-workflow tool.'],
       },
       {
+        signature: '@Remote workflowPackages(): WorkflowPackageView[]',
+        description: 'List content from installed workflow plugins and their local publication status.',
+        parameters: [],
+        returns: 'the authenticated operator\'s package catalog.',
+      },
+      {
+        signature: '@Remote async activateWorkflowPackage(id: string): Promise<WorkflowPackageView>',
+        description: 'Publish the installed version after checking its dependencies and effective policy.',
+        parameters: [{ name: 'id', description: 'installed workflow package id.' }],
+        returns: 'the committed local publication status.',
+      },
+      {
+        signature: '@Remote async deactivateWorkflowPackage(id: string): Promise<WorkflowPackageView>',
+        description: 'Withdraw the managed publication while retaining its settings and run history.',
+        parameters: [{ name: 'id', description: 'installed workflow package id.' }],
+        returns: 'the committed local publication status.',
+      },
+      {
+        signature: '@Remote async forkWorkflowPackage(id: string, title?: string): Promise<WorkflowTemplate>',
+        description: 'Persist an independently editable copy of the installed draft.',
+        parameters: [{ name: 'id', description: 'installed workflow package id.' }, { name: 'title', description: 'optional user title. Pass undefined from the generated Client to use the default.' }],
+        returns: 'an ordinary unpublished template with a new identity.',
+      },
+      {
         signature: '@Remote subPlugins(): Promise<WorkflowSubPluginView[]>',
         description: 'Read the published workflow plugins in the current deployment.',
         parameters: [],
@@ -6377,6 +6401,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'key', description: 'the credential record the finished attempt was authorizing.' }, { name: 'settlement', description: 'how it ended, including the `failed` case its caller sees as a thrown error.' }],
   },
   {
+    name: 'cli-account/phase-changed',
+    mode: 'emit',
+    signature: '\'cli-account/phase-changed\'(packageName: string): void',
+    summary: 'A registered CLI account entered, left, or changed its displayed phase.',
+    description: 'A registered CLI account entered, left, or changed its displayed phase.',
+    parameters: [{ name: 'packageName', description: 'registered connector package.' }],
+  },
+  {
     name: 'commands/change',
     mode: 'emit',
     signature: '\'commands/change\'(): void',
@@ -7022,6 +7054,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     signature: '\'workflow-actions/changed\'(): void',
     summary: 'A workflow action entered or left the Host catalog.',
     description: 'A workflow action entered or left the Host catalog.',
+    parameters: [],
+  },
+  {
+    name: 'workflow-packages/changed',
+    mode: 'emit',
+    signature: '\'workflow-packages/changed\'(): void',
+    summary: 'A workflow package entered or left the catalog.',
+    description: 'A workflow package entered or left the catalog.',
     parameters: [],
   },
   {
@@ -9679,6 +9719,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LspRange',
     declaration: 'export interface LspRange {\n    readonly start: LspPosition;\n    readonly end: LspPosition;\n}',
+  },
+  {
+    name: 'ManagedWorkflowPackage',
+    declaration: 'export interface ManagedWorkflowPackage {\n    id: string;\n    packageName: string;\n    version: string;\n    defaults: WorkflowPackageDefaults;\n}',
   },
   {
     name: 'ManagementError',
@@ -13238,7 +13282,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkbenchChangeScope',
-    declaration: 'export type WorkbenchChangeScope = \'catalog\' | \'actions\' | \'subPlugins\' | \'runs\' | \'triggers\';',
+    declaration: 'export type WorkbenchChangeScope = \'catalog\' | \'actions\' | \'subPlugins\' | \'workflowPackages\' | \'runs\' | \'triggers\';',
   },
   {
     name: 'WorkflowActionCategory',
@@ -13287,6 +13331,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkflowOutputAudit',
     declaration: 'export interface WorkflowOutputAudit {\n    nodeId: string;\n    json: string;\n    visit: number;\n    itemIndex?: number | undefined;\n    branchId?: string | undefined;\n    createdAt: string;\n}',
+  },
+  {
+    name: 'WorkflowPackageContent',
+    declaration: 'export interface WorkflowPackageContent {\n    id: string;\n    version: string;\n    packageName: string;\n    title: string;\n    description: string;\n    tags: string[];\n    draftJson: string;\n    dependencies: WorkflowPackageDependency[];\n    defaults: WorkflowPackageDefaults;\n    ready: boolean;\n    missingDependencies: WorkflowPackageDependencyIssue[];\n}',
+  },
+  {
+    name: 'WorkflowPackageDefaults',
+    declaration: 'export interface WorkflowPackageDefaults {\n    exposureMode?: WorkflowPackageExposure | undefined;\n    allowSubworkflow?: boolean | undefined;\n}',
+  },
+  {
+    name: 'WorkflowPackageDependency',
+    declaration: 'export interface WorkflowPackageDependency {\n    actionId: string;\n    pluginHint?: string | undefined;\n}',
+  },
+  {
+    name: 'WorkflowPackageDependencyIssue',
+    declaration: 'export interface WorkflowPackageDependencyIssue extends WorkflowPackageDependency {\n    status: \'missing\' | \'unavailable\';\n    unavailableReason?: string | undefined;\n}',
+  },
+  {
+    name: 'WorkflowPackageExposure',
+    declaration: 'export type WorkflowPackageExposure = \'manual\' | \'auto\' | \'direct_tool\';',
+  },
+  {
+    name: 'WorkflowPackageView',
+    declaration: 'export interface WorkflowPackageView extends WorkflowPackageContent {\n    managedTemplateId: string;\n    workflowVersion: number | null;\n    publishedPackageVersion: string | null;\n    updateAvailable: boolean;\n    enabled: boolean;\n    exposureMode: WorkflowPackageExposure;\n    allowSubworkflow: boolean;\n}',
   },
   {
     name: 'WorkflowPhase',
@@ -13338,7 +13406,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowTemplate',
-    declaration: 'export interface WorkflowTemplate {\n    id: string;\n    tenantId: string;\n    revision: number;\n    lastVersion: number;\n    draftJson: string;\n    updatedAt: string;\n    published: WorkflowPublication | null;\n}',
+    declaration: 'export interface WorkflowTemplate {\n    id: string;\n    tenantId: string;\n    revision: number;\n    lastVersion: number;\n    draftJson: string;\n    updatedAt: string;\n    published: WorkflowPublication | null;\n    managedPackage?: ManagedWorkflowPackage | undefined;\n}',
   },
   {
     name: 'WorkflowTriggerView',

@@ -163,3 +163,46 @@ it('requires explicit admission without a plugin inventory and refuses unsafe to
     expect(execute).toHaveBeenCalledTimes(2)
   } finally { await ctx.fiber.dispose() }
 })
+
+it('projects only eligible tools through the official unscoped root and withdraws stale definitions', async () => {
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(Tools)
+    await ctx.plugin(NativeExecutor)
+    for (const name of ['listGlobalRegistrations', 'executeGlobalRegistration']) {
+      Object.defineProperty(ctx.tools, name, { value: undefined })
+    }
+    const registry = new WorkflowActionRegistry(ctx)
+    const actionId = (name: string) => pluginToolActionId('host-tools', 'host-tools', name)
+    const execute = vi.fn(async () => 'fixture result')
+    const read = actionId('factory_status')
+    const register = (name: string) => ctx.tools.register({
+      name, description: 'Fixture tool', parameters: {}, execute,
+      output: { schema: { type: 'string' }, render: () => [] },
+    })
+    bridgePluginTools(ctx, { pluginToolExclude: ['excluded_fixture'], pluginToolReadOnlyActions: [read] })
+    const remove = register('factory_status')
+    register('factory_update')
+    register('excluded_fixture')
+    register('pwsh')
+    register('apply_patch')
+    register('session_send_message')
+    register('mcp__fixture__query')
+    await expect.poll(() => registry.list().map(({ id, sideEffect }) => [id, sideEffect])).toEqual([
+      [read, 'read'], [actionId('factory_update'), 'write'],
+    ])
+
+    const signal = new AbortController().signal
+    const guard = ctx.tools.guard(exec => exec.name === 'factory_status' ? 'Deployment policy' : undefined)
+    await expect(registry.execute(read, {}, { signal })).rejects.toMatchObject({ code: 'WORKFLOW_PLUGIN_TOOL_FAILED' })
+    expect(execute).not.toHaveBeenCalled()
+    guard()
+    await expect(registry.execute(read, {}, { signal })).resolves.toEqual({ result: 'fixture result' })
+    remove()
+    await expect(registry.execute(read, {}, { signal })).rejects.toMatchObject({ code: 'CONNECTOR_NOT_CONFIGURED' })
+    await expect.poll(() => registry.get(read)).toBeUndefined()
+    expect(execute).toHaveBeenCalledTimes(1)
+  } finally { await ctx.fiber.dispose() }
+})

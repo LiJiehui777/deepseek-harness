@@ -22,6 +22,8 @@ export function mcpWorkflowActionId(server: string, name: string): string {
 export function bridgeMcpActions(ctx: Context, readOnlyActions: readonly string[]): void {
   const reads = new Set(readOnlyActions)
   ctx.inject(['mcpManager', 'workflowActions'], (scope) => {
+    // The official manager can serve MCP without exposing workflow-specific bindings.
+    if (typeof scope.mcpManager.workflowTools !== 'function') return
     const active = new Map<string, { tool: McpWorkflowTool; dispose: () => void }>()
     const refresh = () => {
       const current = new Map(scope.mcpManager.workflowTools()

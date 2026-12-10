@@ -1,0 +1,17 @@
+- article:
+  - heading "企业微信待办巡检与跟进" [level=2]
+  - text: 已启用 · v3
+  - code: "@ztt/wf-wecom-triage"
+  - text: v1.1.0
+  - paragraph: 读取未完成待办，分析是否需要跟进，经人工审批后创建个人待办。
+  - text: 依赖就绪 写入 对话调用方式
+  - combobox "对话调用方式":
+    - option "手动绑定"
+    - option "工作流目录"
+    - option "独立工具" [selected]
+  - text: 允许嵌入其他流程
+  - switch "允许嵌入其他流程" [checked]
+  - code: wf_pkg_f1358bdfa50b6c53d4d4c3414f87e28e9ed4c37ce04f
+  - button "查看流程图"
+  - button "停用"
+  - button "复制为本地草稿以编辑"

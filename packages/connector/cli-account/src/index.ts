@@ -23,6 +23,14 @@ export type { CliCommandResult, CliRunOptions } from './executor.ts'
 export type * from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * A registered CLI account entered, left, or changed its displayed phase.
+     * @param packageName - registered connector package.
+     * @mode emit
+     */
+    'cli-account/phase-changed'(packageName: string): void
+  }
   interface Context {
     /** The vendor CLIs and accounts CLI app plugins register. */
     cliAccounts: CliAccounts
@@ -133,8 +141,20 @@ export default class CliAccounts extends Service {
     const withdraw = caller.effect(function* () {
       yield registerCliPathContext(caller, `${name}:cli`, cli, prepare === undefined ? undefined : () => prepare.ready())
       yield () => runtime.dispose()
-      commands.set(packageName, { executor, phase: () => present(runtime.snapshot()).phase })
-      yield () => { commands.delete(packageName) }
+      const phase = () => present(runtime.snapshot()).phase
+      commands.set(packageName, { executor, phase })
+      yield () => {
+        commands.delete(packageName)
+        caller.emit('cli-account/phase-changed', packageName)
+      }
+      let previous = phase()
+      yield runtime.observe(() => {
+        const next = phase()
+        if (next === previous) return
+        previous = next
+        caller.emit('cli-account/phase-changed', packageName)
+      })
+      caller.emit('cli-account/phase-changed', packageName)
       const page = caller.inject(['connectorAccounts'], (scope) => {
         scope.effect(
           () => scope.connectorAccounts.register({ key: packageName, packageName, source: runtime, operations, copy, present }),

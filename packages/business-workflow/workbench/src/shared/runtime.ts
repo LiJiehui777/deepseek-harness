@@ -3,6 +3,9 @@ import type { WorkflowActionDescriptor } from '@deepseek-ai/dsh-business-workflo
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { WorkflowRunSource } from './triggers.ts'
 export type * from './triggers.ts'
+import type { ManagedWorkflowPackage } from './workflow-packages.ts'
+
+export type * from './workflow-packages.ts'
 
 /** A native or Flowable process instance identity. */
 export type ProcessId = Branded<'BusinessWorkflowProcessId'>
@@ -86,6 +89,7 @@ export interface WorkflowTemplate {
   draftJson: string
   updatedAt: string
   published: WorkflowPublication | null
+  managedPackage?: ManagedWorkflowPackage | undefined
 }
 /** Exact engine definition selected by a publication. */
 export interface WorkflowPublication {
@@ -206,7 +210,7 @@ export interface RetryWorkflowStepOptions {
 }
 
 /** Workbench slices changed since the previous stream frame. */
-export type WorkbenchChangeScope = 'catalog' | 'actions' | 'subPlugins' | 'runs' | 'triggers'
+export type WorkbenchChangeScope = 'catalog' | 'actions' | 'subPlugins' | 'workflowPackages' | 'runs' | 'triggers'
 
 /** Invalidation only. The client reads the affected snapshots through the owner-only Remote. */
 export interface WorkbenchChangeFrame {

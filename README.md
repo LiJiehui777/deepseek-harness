@@ -113,7 +113,7 @@ Deployments can install MES and RAGFlow separately and configure them from their
 
 ## Verify a workflow
 
-Start with the connection-check template, then configure a model for the simulated risk demonstration. Workflow reviews are handled inside DH.
+Install and enable `@ztt/dsh-business-workflow` from **Plugins → Plugin catalog** before opening Workflow. Start with the connection-check template, then configure a model for the simulated risk demonstration. Workflow reviews are handled inside DH.
 
 1. Open Workflow and use the built-in connection-check template to verify the engine, data transfer, review and waiting steps.
 2. To let Agent start a workflow, save and publish the draft first, then manually select that published version in the conversation input area.

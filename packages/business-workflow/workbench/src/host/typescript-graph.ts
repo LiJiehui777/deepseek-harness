@@ -68,12 +68,6 @@ function reached(origin: string, walk: (id: string) => string[], stop?: string):
   return nodes
 }
 
-/** Action dependencies for publication, including a foreach body's pinned subworkflow. */
-export function workflowActionIds(draft: WorkflowDraft): string[] {
-  return [...new Set(draft.nodes.flatMap(node =>
-    node.kind === 'action' || (node.kind === 'foreach' && node.bodyKind !== 'agent') ? [node.action] : []))].sort()
-}
-
 /**
  * Compile a complete editor graph and validate routing and write approvals.
  * @param draft - parsed editor draft.

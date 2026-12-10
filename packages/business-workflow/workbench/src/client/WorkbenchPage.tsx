@@ -12,11 +12,13 @@ import { EnginePanel } from './EnginePanel.tsx'
 import { TriggerPanel } from './TriggerPanel.tsx'
 import { WorkflowSubPluginControls } from './SubPluginPanel.tsx'
 import { WorkflowEditor } from './WorkflowEditor.tsx'
+import { WorkflowPackageCards, WorkflowPackagePreview } from './WorkflowPackagePanel.tsx'
 import { operationErrorText } from './locales.ts'
 import css from './Workbench.module.css'
 
 type Props = PropsStore<ReturnType<typeof createWorkbenchStore>> & PropsLocale<'business-workflow'> & InjectFace<EngineFace> & {
   download: (text: string) => void
+  downloadPackage: (data: Blob, filename: string) => void
 }
 type WorkbenchTab = 'flows' | 'instances' | 'inbox' | 'triggers'
 
@@ -56,6 +58,18 @@ export function WorkbenchPage(props: Props) {
   const engine = props.useEngine(value => value)
   const input = useRef<HTMLInputElement>(null)
   const tabsId = useId()
+  const [previewId, setPreviewId] = useState('')
+  const preview = engine.workflowPackages.find(item => item.id === previewId)
+  const fork = async (id: string): Promise<void> => {
+    const item = engine.workflowPackages.find(item => item.id === id)
+    if (!item) return
+    const copy = await props.forkWorkflowPackage(id, t('packageForkTitle', { title: item.title.slice(0, 230) }))
+    if (!copy) return
+    setPreviewId('')
+    actions.openSaved(copy)
+  }
+  if (preview) return <WorkflowPackagePreview key={preview.draftJson} item={preview} t={t} engine={engine}
+    close={() => { setPreviewId('') }} fork={() => { void fork(preview.id) }} />
   const draft = state.drafts.find(item => item.id === state.selectedId)
   if (!draft) throw new Error('workflow-draft-missing')
   if (state.view === 'editor') return <WorkflowEditor key={draft.id} {...props} draft={draft} state={state} engine={engine} />
@@ -68,6 +82,7 @@ export function WorkbenchPage(props: Props) {
       actions.importDraft(parseDraft(await file.text()))
     } catch { actions.notice('invalidImport') }
   }
+  const templates = engine.templates.filter(item => !item.managedPackage)
   const savedIds = new Set(engine.templates.map(item => item.id))
   const localDrafts = state.drafts.filter(item => !savedIds.has(item.id) && !Object.hasOwn(state.saved, item.id))
   const deleteSaved = async (id: string, revision: number): Promise<void> => {
@@ -100,10 +115,12 @@ export function WorkbenchPage(props: Props) {
         {engine.error && (state.view === 'flows' || state.view === 'triggers') &&
           <p role="alert" className={css.feedback} data-error>{operationErrorText(t, engine.error)}</p>}
         {state.view === 'flows' && <>
-          {engine.templates.length > 0 && <section className={css.flowSection}>
+          {engine.workflowPackages.length > 0 && <WorkflowPackageCards {...props} engine={engine}
+            preview={setPreviewId} fork={(id) => { void fork(id) }} />}
+          {templates.length > 0 && <section className={css.flowSection}>
             {localDrafts.length > 0 && <h2 className={css.listHeading}>{t('serverFlows')}</h2>}
             <div className={css.flowGrid}>
-              {engine.templates.map((item) => {
+              {templates.map((item) => {
                 const value = parseDraft(item.draftJson)
                 const subPlugin = engine.subPlugins.find(entry => entry.workflowId === item.id)
                 return <article key={item.id} className={css.flowCard} data-saved-workflow={item.id}>

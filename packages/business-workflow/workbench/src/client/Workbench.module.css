@@ -67,6 +67,15 @@
 }
 .flowCardHead h2 { min-width: 0; font-size: 14px; font-weight: 500; }
 .flowCardHead .cardTag { flex: none; margin-top: 1px; font-size: 11px; font-weight: 500; line-height: 16px; }
+.packageMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; overflow-wrap: anywhere; min-width: 0; }
+.packageMeta code, .packageDependencies { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.packageDependencies { margin: 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
+.packagePreviewTitle { flex: 1 1 160px; margin: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 500; }
+.packageCanvas { flex: 1; min-height: 0; min-width: 0; display: grid; }
+.packageExportFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 0 12px; }
+.packageExportDependencies { border: 0; padding: 0; margin: 12px 0 0; min-width: 0; }
+.packageExportDependencies legend { padding: 0; margin-bottom: 8px; }
+.packageExportDependencies code { overflow-wrap: anywhere; }
 .flowCardDesc { color: var(--dsw-alias-label-secondary); font-size: 13px; }
 .publicationOptions { margin-top: 2px; padding-top: 10px; border-top: 0.5px solid var(--dsw-alias-border-l3); }
 .flowCardActions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 6px; }

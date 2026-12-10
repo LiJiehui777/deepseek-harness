@@ -6,7 +6,7 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { RemoteWatch, WatchFactory } from './remote-watch.ts'
 import type { SaveWorkflowTriggerRequest, WorkflowTriggerView } from '../shared/triggers.ts'
-import type { ConfigureWorkflowSubPluginRequest, TestWorkflowNodeRequest, TestWorkflowNodeResult, WorkflowSubPluginView } from '../shared/runtime.ts'
+import type { ConfigureWorkflowSubPluginRequest, TestWorkflowNodeRequest, TestWorkflowNodeResult, WorkflowPackageView, WorkflowSubPluginView } from '../shared/runtime.ts'
 import type { HumanReviewDecision, WorkbenchChangeFrame, WorkbenchChangeScope, EngineHealth, ProcessDetail, ProcessId, ProcessSummary, RetryWorkflowStepOptions, StartProcessRequest, WorkItemId, WorkflowTemplate, SaveTemplateRequest, StartPublishedRequest } from '../shared/runtime.ts'
 
 /** Browser projection of engine reads and one pending operator operation. */
@@ -15,6 +15,7 @@ export interface EngineState {
   templates: WorkflowTemplate[]
   actions: WorkflowActionDescriptor[]
   subPlugins: WorkflowSubPluginView[]
+  workflowPackages: WorkflowPackageView[]
   runs: ProcessSummary[]
   detail: ProcessDetail | null
   busy: boolean
@@ -31,6 +32,9 @@ export interface EngineFace {
   deleteTemplate: (id: string, revision: number) => Promise<boolean>
   refreshEngine: () => void
   testNode: (request: TestWorkflowNodeRequest) => Promise<TestWorkflowNodeResult>
+  activateWorkflowPackage: (id: string) => Promise<WorkflowPackageView | undefined>
+  deactivateWorkflowPackage: (id: string) => Promise<WorkflowPackageView | undefined>
+  forkWorkflowPackage: (id: string, title: string) => Promise<WorkflowTemplate | undefined>
   configureSubPlugin: (request: ConfigureWorkflowSubPluginRequest) => void
   listTriggers: () => Promise<WorkflowTriggerView[]>
   saveTrigger: (request: SaveWorkflowTriggerRequest) => Promise<WorkflowTriggerView>
@@ -51,11 +55,11 @@ const unwrap = <T>(result: RemoteResult<T>): T => {
 }
 
 type Slice = WorkbenchChangeScope | 'health' | 'detail'
-const fullRefresh: readonly Slice[] = ['catalog', 'actions', 'subPlugins', 'health', 'runs', 'detail']
+const fullRefresh: readonly Slice[] = ['catalog', 'actions', 'subPlugins', 'workflowPackages', 'health', 'runs', 'detail']
 
 /** Keeps accepted engine data in one store and drains reads before disposal. */
 export class EngineController {
-  private readonly store = createSnapshotStore<EngineState>({ health: null, templates: [], actions: [], subPlugins: [], runs: [], detail: null, busy: false, testingNodeId: null, error: '' })
+  private readonly store = createSnapshotStore<EngineState>({ health: null, templates: [], actions: [], subPlugins: [], workflowPackages: [], runs: [], detail: null, busy: false, testingNodeId: null, error: '' })
   private closed = false
   private pending: Promise<void> | undefined
   private mutation: Promise<void> | undefined
@@ -90,6 +94,9 @@ export class EngineController {
         })
         return { ok: true, value: true }
       })) === true,
+      activateWorkflowPackage: id => this.editCatalog(() => this.api.activateWorkflowPackage(id)),
+      deactivateWorkflowPackage: id => this.editCatalog(() => this.api.deactivateWorkflowPackage(id)),
+      forkWorkflowPackage: (id, title) => this.editCatalog(() => this.api.forkWorkflowPackage(id, title)),
       configureSubPlugin: (request) => { void this.editCatalog(() => this.api.configureSubPlugin(request)) },
       refreshEngine: () => { this.writeFailed = false; void this.load() },
       testNode: request => this.runTest(request),
@@ -159,16 +166,18 @@ export class EngineController {
   }
 
   private async read(scopes: ReadonlySet<Slice>): Promise<void> {
-    const [templates, actions, subPlugins, health] = await Promise.all([
+    const [templates, actions, subPlugins, workflowPackages, health] = await Promise.all([
       scopes.has('catalog') ? this.api.templates().then(unwrap) : undefined,
       scopes.has('actions') ? this.api.actions().then(unwrap) : undefined,
       scopes.has('subPlugins') ? this.api.subPlugins().then(unwrap) : undefined,
+      scopes.has('workflowPackages') ? this.api.workflowPackages().then(unwrap) : undefined,
       scopes.has('health') ? this.api.health().then(unwrap) : undefined,
     ])
     if (this.isClosed()) return
-    if (templates || actions || subPlugins || health) this.store.update((state) => {
+    if (templates || actions || subPlugins || workflowPackages || health) this.store.update((state) => {
       if (templates) state.templates = templates
       if (subPlugins) state.subPlugins = subPlugins
+      if (workflowPackages) state.workflowPackages = workflowPackages
       if (actions) state.actions = actions.map(({ inputSchemaJson, outputSchemaJson, ...action }) => ({
         ...action, inputSchema: JSON.parse(inputSchemaJson) as Record<string, unknown>,
         outputSchema: JSON.parse(outputSchemaJson) as Record<string, unknown>,

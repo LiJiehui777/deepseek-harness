@@ -19,6 +19,7 @@ export interface WorkflowActionExecution {
 }
 
 type Availability = Pick<WorkflowActionDescriptor, 'available' | 'unavailableReason'>
+/** Host action descriptor with availability, validators and an execution handler. */
 export interface WorkflowActionDefinition extends Omit<WorkflowActionDescriptor, keyof Availability> {
   legacyFlowable?: true
   /** Preserve the default for published templates that did not configure action parameters. */
@@ -95,13 +96,21 @@ export class WorkflowActionRegistry extends Service {
     return () => { void dispose() }
   }
 
-  /** Read only the execution policy without resolving connector status or copying schemas. */
+  /**
+   * Read the execution policy without resolving connector status or copying schemas.
+   * @param id - registered action id.
+   * @returns the declared effect and restart policy when registered.
+   */
   policy(id: string): Pick<WorkflowActionDescriptor, 'sideEffect' | 'replayOnRestart'> | undefined {
     const definition = this.entries.get(id)?.definition
     return definition && { sideEffect: definition.sideEffect, replayOnRestart: definition.replayOnRestart }
   }
 
-  /** Read a descriptor and current connector availability for one id. */
+  /**
+   * Read an action's descriptor and current connector availability.
+   * @param id - registered action id.
+   * @returns a detached descriptor when the action is registered.
+   */
   get(id: string): WorkflowActionDescriptor | undefined {
     const value = this.entries.get(id)?.definition
     if (!value) return undefined
@@ -110,7 +119,10 @@ export class WorkflowActionRegistry extends Service {
       inputSchema, outputSchema, ...(value.availability?.() ?? { available: true }) })
   }
 
-  /** List all registered browser descriptors. */
+  /**
+   * List all registered browser descriptors.
+   * @returns current action metadata and availability.
+   */
   list(): WorkflowActionDescriptor[] {
     return [...this.entries.keys()].flatMap((id) => {
       const action = this.get(id)
@@ -118,12 +130,22 @@ export class WorkflowActionRegistry extends Service {
     })
   }
 
-  /** The read-only topics supported by previously published Flowable definitions. */
+  /**
+   * List the read-only topics of previously published Flowable definitions.
+   * @returns ids that support legacy execution.
+   */
   legacyIds(): string[] {
     return [...this.entries.values()].filter(entry => entry.definition.legacyFlowable).map(entry => entry.definition.id)
   }
 
-  /** Execute an action in the current registry, checking input, output, and provider lifetime. */
+  /**
+   * Execute a registered action with input, output and provider lifetime checks.
+   * @param id - registered action id.
+   * @param input - resolved node parameters.
+   * @param execution - caller cancellation and pinned effect.
+   * @param legacy - whether to require support for legacy execution.
+   * @returns validated provider output.
+   */
   async execute(id: string, input: unknown, execution: WorkflowActionExecution, legacy: boolean = false): Promise<unknown> {
     const entry = this.entries.get(id)
     if (!entry || (legacy && !entry.definition.legacyFlowable)) throw new WorkflowActionError('CONNECTOR_NOT_CONFIGURED')

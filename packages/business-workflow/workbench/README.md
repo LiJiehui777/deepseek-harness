@@ -14,6 +14,7 @@ Design business workflows inside DH and execute pinned revisions through the nat
 ## Table of Contents
 
 - [Use this package](#use-this-package)
+- [Stand-alone platform plugin](#stand-alone-platform-plugin)
 - [Execution semantics](#execution-semantics)
 - [Data configuration and single-node tests](#data-configuration)
 - [Automation triggers](#automation-triggers)
@@ -24,11 +25,15 @@ Design business workflows inside DH and execute pinned revisions through the nat
 
 ## Use this package
 
-The [ZTT overlay](../../../apps/cli/config/examples/ztt/cordis.yml) enables the sidebar and starts the TypeScript engine by default. Run the enhanced launcher after initializing the profile. DH routes `business_workflow_runtime` and `business_workflow_triggers` to `business-workflows.sqlite` under the active DH data directory. The generic Web bundle leaves the workbench disabled. The browser uses the authenticated `businessWorkflows` Remote namespace.
+The [ZTT overlay](../../../apps/cli/config/examples/ztt/cordis.yml) starts the enhanced profile with the built-in workbench disabled. Run the enhanced launcher after initializing the profile.
 
 ```bash
 pnpm run start:enhanced
 ```
+
+In **Plugins → Plugin catalog**, install and enable `@ztt/dsh-business-workflow` from an index that lists the package. The Workflow entry appears in the sidebar once the plugin is active.
+
+DH routes `business_workflow_runtime` and `business_workflow_triggers` to `business-workflows.sqlite` under the active DH data directory. Keep that directory and the original tenant ID (`dh-business` by default) to access existing TypeScript runs and triggers. For built-in workbench development, apply the [TypeScript overlay](../../../apps/cli/config/examples/ztt-typescript/cordis.yml) after the ZTT overlay. The browser uses the authenticated `businessWorkflows` Remote namespace.
 
 <details>
 <summary>Legacy Flowable compatibility</summary>
@@ -82,6 +87,29 @@ Pending human tasks include runs from earlier workflow bindings. Each task name 
 Starting from an Agent tool attaches the run to its initiating conversation. The successful start result uses the native conclusion marker to stop further model steps; the existing `agent/turn-stopping` extension keeps that turn pending while the selected engine executes or waits for human input. Waiting makes no model requests. Human approval lets the engine run subsequent nodes; completion, termination, or a blocked step delivers bounded saved evidence into the original Session and resumes its Agent for a final response. The card displays this wait and later execution. Failed TS steps can be retried from the run list or the original conversation’s progress dialog. When a write outcome is uncertain, check the external system and confirm the write had no effect before retrying. DH resumes following the same run and reuses completed steps and approvals. Use Continue with DH to attach an older run explicitly. Stop cancels conversation following; it does not cancel the engine process.
 
 <a id="automation-triggers"></a>
+
+<a id="stand-alone-platform-plugin"></a>
+## Stand-alone platform plugin
+
+Build the distribution with Node.js 24.22.3 or later. The command generates the Web factory, Host entry, Typert descriptors and public types under `.local/dist/dsh-business-workflow` by default. Use `--out`, `--version` or `--repo-url` to set release metadata and location.
+
+```bash
+pnpm run pack:workflow-plugin
+```
+
+The packaged platform runs in enhanced and official DH Web profiles. It is tested with official DH `0.2.3-alpha.3`. Official profiles use their existing atomic JSON storage for workflow checkpoints. Enhanced profiles use their configured SQLite routes and tenant. Enable one workflow platform per profile.
+
+On the official Host, the action selector discovers eligible tools from the public, unscoped native tool registry. It identifies these tools under `host-tools` and treats them as writes until an operator approves an exact read-only ID. Use `pluginToolInclude` in explicit mode to allow exact tool names or action IDs. A nonempty bundle trust list blocks originless tools because that registry carries no package identity. The enhanced Host continues using precise bundle origins. Workflow-specific CLI account and MCP adapters require their corresponding Host capabilities and show unavailable actions when those capabilities are absent.
+
+To repeat the acceptance test, set `DSH_OFFICIAL_WORKSPACE` to an independently built copy of official DH `0.2.3-alpha.3` and run the standalone scenario in the Web test lane. The test builds the exported package, uses the official Web scaffold, and substitutes local connector and model responses.
+
+## Marketplace workflows
+
+Content plugins declare an injection of `workflowPackages` and register a versioned draft with `ctx.workflowPackages.register`. Their Cordis scope owns the registration. The workbench checks all required action IDs against the live action registry and shows unavailable connectors with their installation hints.
+
+In **My workflows**, open an installed workflow to preview its graph or copy it into an independently editable draft. Enable the package to publish it with the TypeScript engine. Apply updates explicitly. The platform keeps a stable managed template ID, and each execution retains the version accepted at start, including when it waits for review. Deactivation withdraws the publication. Unloading the content plugin removes its entry and future starts while preserving its saved publication settings, runs, approvals, and editable copies.
+
+In the editor, select **Export as plugin package** under **More workflow actions**. Enter the package metadata and download the ZIP, or generate the same six files with `pnpm run workflow:pack-plugin draft.json --out /tmp/workflow-plugins`. The index entry uses category `workflow`. Set `versions[0].source.commit` to the actual commit containing the directory before adding the entry to a Git-backed index. The [WeCom triage example](../examples/wf-wecom-triage/workflow.json) includes workflow data, an ESM entry, and a Cordis bundle patch.
 
 ## Automation triggers
 

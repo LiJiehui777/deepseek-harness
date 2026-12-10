@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { isNativeDefinitionId, subworkflowActionPrefix, workflowGraphSchema } from '@deepseek-ai/dsh-business-workflow-core'
 import type { WorkflowSideEffect } from '@deepseek-ai/dsh-business-workflow-core'
 import { parseDraft } from '../shared/draft.ts'
+import { workflowPackagePolicy, type WorkflowPackageDefaults } from '../shared/workflow-packages.ts'
 import type { ConfigureWorkflowSubPluginRequest, WorkflowPublication, WorkflowSubPluginView, WorkflowTemplate } from '../shared/runtime.ts'
 import type { WorkflowDraft } from '../shared/types.ts'
 
@@ -61,7 +62,7 @@ export class WorkflowSubPluginHost {
 
   private get entries() { return this.domain.table('entries') }
 
-  private settings(id: string): WorkflowSubPluginRecord {
+  private settings(id: string, defaults?: WorkflowPackageDefaults): WorkflowSubPluginRecord {
     const saved = this.entries.get(id)
     if (saved?.tenantId === this.options.tenantId) return saved
     const occupied = [...this.entries.entries()].flatMap(([, value]) =>
@@ -69,15 +70,16 @@ export class WorkflowSubPluginHost {
     const base = baseSlug(id)
     const slug = occupied.includes(base) ? base.slice(0, 31) + '_' + createHash('sha256').update(id).digest('hex').slice(0, 16) : base
     return { workflowId: id, tenantId: this.options.tenantId, slug,
-      enabled: true, exposure: 'exclusive-session', allowSubworkflow: false, revision: 0, updatedAt: '' }
+      enabled: true, exposure: workflowPackagePolicy(defaults?.exposureMode),
+      allowSubworkflow: defaults?.allowSubworkflow ?? false, revision: 0, updatedAt: '' }
   }
 
   /** The authoritative current publications, including their saved or compatible default policy. */
   published(): PublishedWorkflow[] {
-    return this.options.templates().flatMap(({ id, published }) => {
+    return this.options.templates().flatMap(({ id, published, managedPackage }) => {
       if (!published) return []
       const native = isNativeDefinitionId(published.definitionId)
-      const settings = this.settings(id)
+      const settings = this.settings(id, managedPackage?.defaults)
       return [{ publication: published, draft: parseDraft(published.draftJson), native,
         settings: native ? settings : { ...settings, exposure: 'exclusive-session', allowSubworkflow: false } }]
     })
@@ -171,10 +173,39 @@ export class WorkflowSubPluginHost {
     if (!definition) throw new Error('WORKFLOW_PUBLICATION_NOT_CURRENT')
     const { settings } = definition
     if (settings.revision !== request.expectedRevision) throw new Error('WORKFLOW_SUBPLUGIN_REVISION_CONFLICT')
-    if ((!definition.native || !this.options.nativeAvailable()) && (request.exposure !== 'exclusive-session' || request.allowSubworkflow)) {
+    const configured = entry.parse({ ...settings, enabled: request.enabled, exposure: request.exposure,
+      allowSubworkflow: request.allowSubworkflow, revision: settings.revision + 1, updatedAt: new Date().toISOString() })
+    this.assertSettings(configured, definition.native, published)
+    await this.entries.put(configured.workflowId, configured)
+    await this.reconcile()
+    return this.view({ ...definition, settings: configured })
+  }
+
+  /**
+   * Read the operator's package policy even when the workflow is unpublished.
+   * @param template - owned managed template.
+   * @returns saved or initial exposure settings.
+   */
+  packageSettings(template: WorkflowTemplate): Pick<WorkflowSubPluginRecord, 'enabled' | 'exposure' | 'allowSubworkflow'> {
+    const { enabled, exposure, allowSubworkflow } = this.settings(template.id, template.managedPackage?.defaults)
+    return { enabled, exposure, allowSubworkflow }
+  }
+
+  /**
+   * Validate the effective policy before persisting a package's first publication.
+   * @param template - candidate managed publication.
+   */
+  assertPackagePolicy(template: WorkflowTemplate): void {
+    const settings = this.settings(template.id, template.managedPackage?.defaults)
+    const native = !!template.published && isNativeDefinitionId(template.published.definitionId)
+    this.assertSettings({ ...settings, enabled: true }, native, this.published())
+  }
+
+  private assertSettings(settings: WorkflowSubPluginRecord, native: boolean, published: PublishedWorkflow[]): void {
+    if ((!native || !this.options.nativeAvailable()) && (settings.exposure !== 'exclusive-session' || settings.allowSubworkflow)) {
       throw new Error('WORKFLOW_ACTION_REQUIRES_TYPESCRIPT')
     }
-    if (request.enabled && request.exposure === 'direct-tool') {
+    if (settings.enabled && settings.exposure === 'direct-tool') {
       const other = published.filter(item => item.native && item.settings.workflowId !== settings.workflowId
         && item.settings.enabled && item.settings.exposure === 'direct-tool').length
       if (other >= this.options.maxDirectTools) throw new Error('WORKFLOW_DIRECT_TOOL_LIMIT')
@@ -182,13 +213,8 @@ export class WorkflowSubPluginHost {
         throw new Error('WORKFLOW_DIRECT_TOOL_NAME_IN_USE')
       }
     }
-    const configured = entry.parse({ ...settings, enabled: request.enabled, exposure: request.exposure,
-      allowSubworkflow: request.allowSubworkflow, revision: settings.revision + 1, updatedAt: new Date().toISOString() })
-    if ([...this.entries.entries()].some(([id, value]) => id !== configured.workflowId
-        && value.tenantId === configured.tenantId && value.slug === configured.slug)) throw new Error('WORKFLOW_SUBPLUGIN_SLUG_CONFLICT')
-    await this.entries.put(configured.workflowId, configured)
-    await this.reconcile()
-    return this.view({ ...definition, settings: configured })
+    if ([...this.entries.entries()].some(([id, value]) => id !== settings.workflowId
+        && value.tenantId === settings.tenantId && value.slug === settings.slug)) throw new Error('WORKFLOW_SUBPLUGIN_SLUG_CONFLICT')
   }
 
   /** Remove stored settings for a deleted template in this deployment. */

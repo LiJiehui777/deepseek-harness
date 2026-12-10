@@ -2,7 +2,9 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
+import { workflowRuntimeDomain } from '@deepseek-ai/dsh-business-workflow-runtime-sqlite'
 import { chromium } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import {
@@ -10,24 +12,51 @@ import {
   launchWebScaffold, watchConsole, webSnapshotMode,
 } from '../../../../apps/web/tests/scaffold.ts'
 import { REPO_ROOT } from '../../../../apps/web/tests/support.ts'
+import { triggerDomain } from '../src/host/trigger-fields.ts'
 
 const MODE = webSnapshotMode()
 const EXPECTED = fileURLToPath(new URL('./expected/', import.meta.url))
+const ZTT_OVERLAY = join(REPO_ROOT, 'apps/cli/config/examples/ztt/cordis.yml')
 
 // UI expectations belong here; the borrowed recording remains read-only and is
 // not a business-execution fixture. No workflow preview may issue a model call.
 describe.skipIf(MODE === 'record')('business-workflow: built ZTT composition', () => {
+  it('starts with ZTT branding and SQLite workflow routes while leaving the built-in workbench disabled', async () => {
+    const scaffold = await launchWebScaffold({ extraOverlayPath: ZTT_OVERLAY })
+    try {
+      expect(scaffold.ctx.get('businessWorkflows')).toBeUndefined()
+      const storage = scaffold.ctx.storageDomain
+      await (await storage.open(workflowRuntimeDomain)).close()
+      await (await storage.open(triggerDomain)).close()
+      using db = new DatabaseSync(join(scaffold.harnessHome, 'business-workflows.sqlite'), { readOnly: true })
+      const units = db.prepare('SELECT name FROM units').all().map(row => row.name)
+      expect(units).toEqual(expect.arrayContaining([workflowRuntimeDomain.name, triggerDomain.name]))
+
+      const browser = await chromium.launch()
+      try {
+        const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 900 } })
+        await page.goto(scaffold.authenticatedUrl)
+        await page.getByText('中天科技 · 质量工作台', { exact: true }).waitFor()
+        await page.getByRole('navigation', { name: '全局面板' }).waitFor()
+        expect(await page.getByRole('button', { name: '工作流', exact: true }).count()).toBe(0)
+      } finally {
+        await browser.close()
+      }
+    } finally {
+      await scaffold.close()
+    }
+  }, 60_000)
+
   it('retains chat, edits and exchanges drafts, and keeps the narrow canvas usable', async () => {
     const fixture = join(REPO_ROOT, 'snapshots/session/text-turn/session.v1.jsonl')
     const prompts = fixtureUserPrompts(await readFile(fixture, 'utf8'))
     expect(prompts).toHaveLength(1)
     const folder = await mkdtemp(join(tmpdir(), 'dh-workflow-preview-'))
     const overlayPath = join(folder, 'cordis.yml')
-    const baseOverlay = join(REPO_ROOT, 'apps/cli/config/examples/ztt/cordis.yml')
     await writeFile(overlayPath, (await readFile(join(REPO_ROOT, 'apps/cli/config/examples/ztt-flowable-legacy/cordis.yml'), 'utf8'))
       .replace('passwordEnv: DH_FLOWABLE_PASSWORD', 'passwordEnv: DSH_UNUSED_PREVIEW_CREDENTIAL'))
     const scaffold = await launchWebScaffold({
-      extraOverlayPath: [baseOverlay, overlayPath],
+      extraOverlayPath: [ZTT_OVERLAY, overlayPath],
       replayFixture: fixture, compareReplaySession: false,
     })
     const browser = await chromium.launch()

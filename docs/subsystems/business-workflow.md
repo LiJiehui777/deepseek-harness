@@ -56,6 +56,10 @@ In native mode, the workbench subscribes to changes in catalog, actions, subplug
 
 The workbench owns `ctx.workflowActions`. A Host plugin calls `register(definition)` in its Cordis scope and can invoke the returned disposer to withdraw the action before the scope closes. The definition supplies an id, bilingual labels, input and output schemas, availability, a read or write effect, and an execution handler. `get(id)` and `list()` return descriptors. `execute(id, input, execution)` validates the parameters and output, enforces the pinned effect, and cancels the call when its registration is withdrawn. WeCom and Feishu register fixed CLI operations through the shared `ctx.cliAccounts` service.
 
+## Host content registry
+
+A content plugin injects `workflowPackages` and calls `ctx.workflowPackages.register` with its package identity, SemVer, draft, and optional dependency hints and exposure defaults. Registration lasts for the calling Cordis scope. `get` and `list` report missing actions separately from installed actions that are unavailable. The owner-only `businessWorkflows` methods project activation, version, and nesting policy in `WorkflowPackageView`. The optional `managedPackage` field on `WorkflowTemplate` protects plugin-owned definitions while ordinary templates retain their original format.
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -219,6 +223,34 @@ Route each authorized request to the engine that owns its publication or instanc
 @Remote async startPublished(request: StartPublishedRequest): Promise<ProcessDetail>
 
 /**
+ * List content from installed workflow plugins and their local publication status.
+ * @returns the authenticated operator's package catalog.
+ */
+@Remote workflowPackages(): WorkflowPackageView[]
+
+/**
+ * Publish the installed version after checking its dependencies and effective policy.
+ * @param id - installed workflow package id.
+ * @returns the committed local publication status.
+ */
+@Remote async activateWorkflowPackage(id: string): Promise<WorkflowPackageView>
+
+/**
+ * Withdraw the managed publication while retaining its settings and run history.
+ * @param id - installed workflow package id.
+ * @returns the committed local publication status.
+ */
+@Remote async deactivateWorkflowPackage(id: string): Promise<WorkflowPackageView>
+
+/**
+ * Persist an independently editable copy of the installed draft.
+ * @param id - installed workflow package id.
+ * @param title - optional user title. Pass undefined from the generated Client to use the default.
+ * @returns an ordinary unpublished template with a new identity.
+ */
+@Remote async forkWorkflowPackage(id: string, title?: string): Promise<WorkflowTemplate>
+
+/**
  * Read the published workflow plugins in the current deployment.
  * @returns settings and current action dependency status.
  */
@@ -339,4 +371,24 @@ A workflow action entered or left the Host catalog.
 ```
 
 Source: [`packages/business-workflow/workbench/src/host/action-registry.ts`](../../packages/business-workflow/workbench/src/host/action-registry.ts)
+
+<a id="workflow-packages-events"></a>
+
+### `workflow-packages/*` events
+
+<a id="workflow-packageschanged--emit"></a>
+
+#### `workflow-packages/changed` — emit
+
+A workflow package entered or left the catalog.
+
+```ts cordis-catalog
+/**
+ * A workflow package entered or left the catalog.
+ * @mode emit
+ */
+'workflow-packages/changed'(): void
+```
+
+Source: [`packages/business-workflow/workbench/src/host/workflow-package-registry.ts`](../../packages/business-workflow/workbench/src/host/workflow-package-registry.ts)
 <!-- END GENERATED cordis-surface -->

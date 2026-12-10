@@ -65,7 +65,10 @@ export class McpStatusCell implements McpConnectionStatusHandle, McpToolRegistra
 
   hostTools(): readonly McpWorkflowTool[] { return this.tools }
 
-  /** Replace the Host tool view before the supervisor publishes its next status. */
+  /**
+   * Replace the Host tool view before the supervisor publishes its next status.
+   * @param tools - current tool descriptors exposed by this MCP server.
+   */
   setHostTools(tools: readonly McpWorkflowTool[]): void { this.tools = tools }
 
   registers(definition: ToolDefinition): boolean {

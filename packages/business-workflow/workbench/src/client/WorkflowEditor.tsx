@@ -10,6 +10,7 @@ import { emptyDebugState, makeTrialRequest } from '../shared/debug-samples.ts'
 import { NodeInspector } from './NodeInspector.tsx'
 import { WorkflowCanvas, workflowNodeDragType } from './WorkflowCanvas.tsx'
 import { WorkflowInputSettings, WorkflowRunDialog } from './WorkflowDialogs.tsx'
+import { WorkflowPluginExportDialog } from './WorkflowPluginExportDialog.tsx'
 import { nodeIcons, nodeKindKey } from './node-appearance.ts'
 import type { EngineFace, EngineState } from './engine-controller.ts'
 import { operationErrorText } from './locales.ts'
@@ -24,6 +25,7 @@ type Props = Pick<PropsStore<ReturnType<typeof createWorkbenchStore>>, 'actions'
     draft: WorkflowDraft
     engine: EngineState
     download: (text: string) => void
+    downloadPackage: (data: Blob, filename: string) => void
   }
 
 function textEditing(target: EventTarget | null): boolean {
@@ -33,7 +35,7 @@ function textEditing(target: EventTarget | null): boolean {
 /** Render the canvas, node inspector, and draft commands. */
 export function WorkflowEditor(props: Props) {
   const { actions, t, state, engine, draft, download } = props
-  const [dialog, setDialog] = useState<'run' | 'inputs' | 'publishSettings' | 'issues' | null>(null)
+  const [dialog, setDialog] = useState<'run' | 'inputs' | 'publishSettings' | 'issues' | 'packageExport' | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [nodeSettings, setNodeSettings] = useState(false)
@@ -145,11 +147,13 @@ export function WorkflowEditor(props: Props) {
         } items={[
           { id: 'duplicate', label: t('duplicate'), disabled: submitting },
           { id: 'export', label: t('export'), disabled: !validData },
+          { id: 'package-export', label: t('packageExport'), disabled: !validData },
           { id: 'validate', label: t('validate') },
         ]} onClose={() => { setMenuOpen(false) }} onSelect={(key) => {
           setMenuOpen(false)
           if (key === 'duplicate') actions.duplicate()
           if (key === 'export' && validData) { download(serializeDraft(draft)); actions.notice('exported') }
+          if (key === 'package-export' && validData) setDialog('packageExport')
           if (key === 'validate') check()
         }} />
       </div>
@@ -211,6 +215,7 @@ export function WorkflowEditor(props: Props) {
     {dialog === 'run' && <WorkflowRunDialog draft={draft} publication={publication} dirty={dirty}
       canRunDraft={validData} connected={engine.health?.connected === true} busy={busy} error={engine.error}
       t={t} close={close} run={run} />}
+    {dialog === 'packageExport' && <WorkflowPluginExportDialog t={t} draft={draft} download={props.downloadPackage} close={close} />}
     {dialog === 'issues' && <Modal open onClose={close} title={t('validate')} closeLabel={t('dismiss')}>
       {state.issues?.length ? <ul className={css.issues}>{state.issues.map((issue, index) => {
         const target = draft.nodes.find(row => row.id === issue.nodeId)
